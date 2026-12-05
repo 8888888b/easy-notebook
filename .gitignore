@@ -2,6 +2,7 @@
 bin/
 obj/
 publish/
+dist/
 
 # 开发期截图与临时脚本产物
 tools/*.png
