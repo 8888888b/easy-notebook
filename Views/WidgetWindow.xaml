@@ -1,0 +1,557 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="EasyNotebook.Views.WidgetWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:media="using:Microsoft.UI.Xaml.Media">
+
+    <Grid x:Name="RootHost" Background="Transparent">
+
+        <!-- ================= 展开态 ================= -->
+        <Grid x:Name="ExpandedRoot">
+            <Border
+                x:Name="Card"
+                Background="{ThemeResource CardOverlayBrush}"
+                BorderBrush="{ThemeResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="22">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- 头部：时间 / 日期 / 天气 / 操作 -->
+                    <Grid Padding="20,14,14,8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock
+                            x:Name="ClockText"
+                            FontFamily="{StaticResource DisplayFont}"
+                            FontSize="36"
+                            FontWeight="SemiLight"
+                            Foreground="{ThemeResource InkBrush}"
+                            CharacterSpacing="-15"
+                            LineHeight="43" />
+
+                        <StackPanel
+                            Grid.Column="1"
+                            Orientation="Horizontal"
+                            Spacing="2"
+                            Margin="0,-2,-4,0"
+                            VerticalAlignment="Top">
+                            <Button
+                                x:Name="PinButton"
+                                Style="{StaticResource GlyphButton}"
+                                Content="&#xE840;"
+                                ToolTipService.ToolTip="置顶显示" />
+                            <Button
+                                x:Name="SettingsButton"
+                                Style="{StaticResource GlyphButton}"
+                                Content="&#xE713;"
+                                ToolTipService.ToolTip="设置" />
+                        </StackPanel>
+
+                        <TextBlock
+                            x:Name="DateText"
+                            Grid.Row="1"
+                            Margin="1,1,0,0"
+                            FontFamily="{StaticResource UiFont}"
+                            FontSize="11.5"
+                            Foreground="{ThemeResource InkSoftBrush}" />
+
+                        <StackPanel
+                            x:Name="HeaderWeather"
+                            Grid.Row="1"
+                            Grid.Column="1"
+                            Orientation="Horizontal"
+                            Spacing="5"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Bottom"
+                            Margin="8,0,0,1">
+                            <Ellipse
+                                x:Name="WeatherDot"
+                                Width="6"
+                                Height="6"
+                                VerticalAlignment="Center"
+                                Fill="{ThemeResource StarBrush}"
+                                Opacity="0.9" />
+                            <TextBlock
+                                x:Name="WeatherTempText"
+                                FontFamily="{StaticResource UiFont}"
+                                FontSize="12.5"
+                                Foreground="{ThemeResource InkSoftBrush}"
+                                VerticalAlignment="Center" />
+                            <TextBlock
+                                x:Name="WeatherCondText"
+                                FontFamily="{StaticResource UiFont}"
+                                FontSize="12"
+                                Foreground="{ThemeResource InkFaintBrush}"
+                                VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Rectangle
+                        Grid.Row="1"
+                        Height="1"
+                        Margin="20,2,20,0"
+                        Fill="{ThemeResource HairlineBrush}" />
+
+                    <!-- 便签编辑区 -->
+                    <Grid Grid.Row="2" Padding="20,8,14,4" MinHeight="104">
+                        <TextBox
+                            x:Name="NoteBox"
+                            AcceptsReturn="True"
+                            TextWrapping="Wrap"
+                            FontFamily="{StaticResource UiFont}"
+                            FontSize="14"
+                                Foreground="{ThemeResource NoteForegroundBrush}"
+                            PlaceholderForeground="{ThemeResource NotePlaceholderBrush}"
+                            PlaceholderText="随手记一笔…"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="0,2,8,2"
+                            VerticalAlignment="Stretch"
+                            VerticalContentAlignment="Top"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            SelectionHighlightColor="{ThemeResource AccentBrush}">
+                            <TextBox.Resources>
+                                <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
+                                <SolidColorBrush x:Key="TextControlBorderBrushDisabled" Color="Transparent" />
+                                <Thickness x:Key="TextControlBorderThemeThickness">0</Thickness>
+                                <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
+                                <Thickness x:Key="TextControlThemePadding">0</Thickness>
+                                <SolidColorBrush x:Key="TextControlForeground" Color="{ThemeResource NoteForegroundColor}" />
+                                <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="{ThemeResource NoteForegroundColor}" />
+                                <SolidColorBrush x:Key="TextControlForegroundFocused" Color="{ThemeResource NoteForegroundColor}" />
+                                <SolidColorBrush x:Key="TextControlForegroundDisabled" Color="{ThemeResource NoteForegroundColor}" />
+                            </TextBox.Resources>
+                        </TextBox>
+                    </Grid>
+
+                    <!-- 信息卡 -->
+                    <Border
+                        x:Name="InfoCard"
+                        Grid.Row="3"
+                        Margin="16,6,16,6"
+                        Padding="14,10"
+                        Background="{ThemeResource InfoCardBrush}"
+                        BorderBrush="{ThemeResource HairlineBrush}"
+                        BorderThickness="1"
+                        CornerRadius="14">
+                        <StackPanel Spacing="6">
+                            <Grid x:Name="WeatherRow" ColumnSpacing="0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="42" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Style="{StaticResource InfoLabel}" Text="天气" />
+                                <TextBlock
+                                    x:Name="WeatherValueText"
+                                    Grid.Column="1"
+                                    Style="{StaticResource InfoValue}" />
+                                <TextBlock
+                                    x:Name="WeatherSourceText"
+                                    Grid.Row="1"
+                                    Grid.Column="1"
+                                    Margin="0,1,0,0"
+                                    FontFamily="{StaticResource UiFont}"
+                                    FontSize="10"
+                                    Foreground="{ThemeResource InkFaintBrush}"
+                                    TextTrimming="CharacterEllipsis" />
+                            </Grid>
+
+                            <Grid x:Name="HumidityRow">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="42" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource InfoLabel}" Text="湿度" />
+                                <TextBlock
+                                    x:Name="HumidityValueText"
+                                    Grid.Column="1"
+                                    Style="{StaticResource InfoValue}" />
+                            </Grid>
+
+                            <Grid x:Name="HoroscopeRow">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="42" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource InfoLabel}" Text="星座" />
+                                <StackPanel Grid.Column="1" Spacing="2">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <TextBlock
+                                            x:Name="ZodiacSymbolText"
+                                            FontFamily="{StaticResource SymbolFont}"
+                                            FontSize="12"
+                                            Foreground="{ThemeResource InkSoftBrush}"
+                                            VerticalAlignment="Center" />
+                                        <TextBlock
+                                            x:Name="ZodiacNameText"
+                                            Style="{StaticResource InfoValue}"
+                                            VerticalAlignment="Center" />
+                                        <StackPanel
+                                            Orientation="Horizontal"
+                                            Spacing="1"
+                                            VerticalAlignment="Center"
+                                            Margin="3,1,0,0">
+                                            <TextBlock
+                                                x:Name="StarFilledText"
+                                                FontFamily="{StaticResource GlyphFont}"
+                                                FontSize="9.5"
+                                                Foreground="{ThemeResource StarBrush}" />
+                                            <TextBlock
+                                                x:Name="StarEmptyText"
+                                                FontFamily="{StaticResource GlyphFont}"
+                                                FontSize="9.5"
+                                                Foreground="{ThemeResource InkFaintBrush}"
+                                                Opacity="0.5" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <TextBlock
+                                        x:Name="HoroscopeCommentText"
+                                        FontFamily="{StaticResource UiFont}"
+                                        FontSize="11.5"
+                                        LineHeight="17"
+                                        TextWrapping="Wrap"
+                                        Foreground="{ThemeResource InkFaintBrush}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid x:Name="AlmanacRow">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="42" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource InfoLabel}" Text="黄历" />
+                                <StackPanel Grid.Column="1" Spacing="2">
+                                    <TextBlock
+                                        x:Name="AlmanacYiText"
+                                        FontFamily="{StaticResource UiFont}"
+                                        FontSize="12"
+                                        LineHeight="18"
+                                        TextWrapping="Wrap"
+                                        Foreground="{ThemeResource YiBrush}" />
+                                    <TextBlock
+                                        x:Name="AlmanacJiText"
+                                        FontFamily="{StaticResource UiFont}"
+                                        FontSize="12"
+                                        LineHeight="18"
+                                        TextWrapping="Wrap"
+                                        Foreground="{ThemeResource JiBrush}" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 底部状态栏 -->
+                    <Grid Grid.Row="4" Padding="20,0,12,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel
+                            Orientation="Horizontal"
+                            Spacing="6"
+                            VerticalAlignment="Center">
+                            <Ellipse
+                                x:Name="SaveDot"
+                                Width="5"
+                                Height="5"
+                                Fill="{ThemeResource AccentBrush}"
+                                Opacity="0.75" />
+                            <TextBlock
+                                x:Name="SaveStatusText"
+                                FontFamily="{StaticResource UiFont}"
+                                FontSize="10.5"
+                                Foreground="{ThemeResource InkFaintBrush}"
+                                Text="已保存" />
+                        </StackPanel>
+
+                        <TextBlock
+                            x:Name="WordCountText"
+                            Grid.Column="1"
+                            Margin="0,0,8,0"
+                            VerticalAlignment="Center"
+                            FontFamily="{StaticResource UiFont}"
+                            FontSize="10"
+                            Foreground="{ThemeResource InkFaintBrush}"
+                            Opacity="0.7" />
+
+                        <StackPanel
+                            Grid.Column="2"
+                            Orientation="Horizontal"
+                            Spacing="2">
+                            <Button
+                                x:Name="CollapseButton"
+                                Style="{StaticResource GlyphButton}"
+                                Content="&#xE73F;"
+                                ToolTipService.ToolTip="收起成小方框" />
+                            <Button
+                                x:Name="HideButton"
+                                Style="{StaticResource GlyphButton}"
+                                Content="&#xE921;"
+                                ToolTipService.ToolTip="收进托盘" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- ================= 收起态（圆角小方框） ================= -->
+        <Grid x:Name="BubbleRoot" Visibility="Collapsed">
+            <Border
+                x:Name="BubbleCard"
+                Background="{ThemeResource CardOverlayBrush}"
+                BorderBrush="{ThemeResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="18">
+                <Grid>
+                    <TextBlock
+                        Text="&#xE70F;"
+                        FontFamily="{StaticResource GlyphFont}"
+                        FontSize="18"
+                        Foreground="{ThemeResource InkSoftBrush}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center" />
+                    <Ellipse
+                        x:Name="BubbleDot"
+                        Width="6"
+                        Height="6"
+                        Margin="0,0,13,13"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Bottom"
+                        Fill="{ThemeResource AccentBrush}"
+                        Opacity="0.8" />
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- ================= 设置面板 ================= -->
+        <Grid
+            x:Name="SettingsLayer"
+            Visibility="Collapsed"
+            Opacity="0">
+            <Border
+                Background="{ThemeResource SettingsBackdropBrush}"
+                BorderBrush="{ThemeResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="22">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Padding="12,12,14,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button
+                            x:Name="BackButton"
+                            Style="{StaticResource GlyphButton}"
+                            Content="&#xE76B;"
+                            VerticalAlignment="Center"
+                            ToolTipService.ToolTip="返回" />
+                        <TextBlock
+                            Grid.Column="1"
+                            Margin="6,0,0,0"
+                            VerticalAlignment="Center"
+                            FontFamily="{StaticResource DisplayFont}"
+                            FontSize="16"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource InkBrush}"
+                            Text="设置" />
+                    </Grid>
+
+                    <ScrollViewer
+                        x:Name="SettingsScroll"
+                        Grid.Row="1"
+                        Padding="18,2,18,14"
+                        VerticalScrollBarVisibility="Visible"
+                        VerticalScrollMode="Auto">
+                        <StackPanel Spacing="4">
+
+                            <TextBlock Style="{StaticResource SectionLabel}" Text="显示内容" />
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource RowTitle}" Text="天气" />
+                                    <TextBlock Style="{StaticResource RowDesc}" Text="天气现象与温度区间" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="WeatherSwitch" Grid.Column="1" Style="{StaticResource MiniSwitch}" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource RowTitle}" Text="湿度" />
+                                    <TextBlock Style="{StaticResource RowDesc}" Text="湿度、风力与空气质量" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="HumiditySwitch" Grid.Column="1" Style="{StaticResource MiniSwitch}" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource RowTitle}" Text="星座运势" />
+                                    <TextBlock Style="{StaticResource RowDesc}" Text="今日运势与幸运提示" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="HoroscopeSwitch" Grid.Column="1" Style="{StaticResource MiniSwitch}" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource RowTitle}" Text="黄历" />
+                                    <TextBlock Style="{StaticResource RowDesc}" Text="宜忌与农历干支" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="AlmanacSwitch" Grid.Column="1" Style="{StaticResource MiniSwitch}" />
+                            </Grid>
+
+                            <Rectangle Height="1" Fill="{ThemeResource HairlineBrush}" Margin="0,2,0,12" />
+
+                            <TextBlock Style="{StaticResource SectionLabel}" Text="我的星座" />
+                            <ComboBox
+                                x:Name="ZodiacCombo"
+                                HorizontalAlignment="Stretch"
+                                Margin="0,0,0,6"
+                                FontFamily="{StaticResource UiFont}"
+                                FontSize="12.5" />
+                            <TextBlock
+                                Style="{StaticResource RowDesc}"
+                                Margin="0,0,0,14"
+                                Text="选「自动」则按当天日期推算" />
+
+                            <TextBlock Style="{StaticResource SectionLabel}" Text="外观与行为" />
+
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource RowTitle}" Text="置于顶层" />
+                                    <TextBlock Style="{StaticResource RowDesc}" Text="始终显示在其他窗口之上" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="AlwaysOnTopSwitch" Grid.Column="1" Style="{StaticResource MiniSwitch}" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource RowTitle}" Text="主题" VerticalAlignment="Center" />
+                                <ComboBox
+                                    x:Name="ThemeCombo"
+                                    Grid.Column="1"
+                                    HorizontalAlignment="Right"
+                                    MinWidth="104"
+                                    FontFamily="{StaticResource UiFont}"
+                                    FontSize="12" />
+                            </Grid>
+
+                            <Rectangle Height="1" Fill="{ThemeResource HairlineBrush}" Margin="0,2,0,12" />
+
+                            <TextBlock Style="{StaticResource SectionLabel}" Text="通用" />
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource RowTitle}" Text="开机自动启动" />
+                                    <TextBlock Style="{StaticResource RowDesc}" Text="登录后自动运行" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="StartupSwitch" Grid.Column="1" Style="{StaticResource MiniSwitch}" />
+                            </Grid>
+
+                            <Button
+                                x:Name="OpenFolderButton"
+                                Content="打开笔记文件夹"
+                                HorizontalAlignment="Stretch"
+                                Margin="0,2,0,8"
+                                FontFamily="{StaticResource UiFont}"
+                                FontSize="12" />
+
+                            <Button
+                                x:Name="ExitButton"
+                                Content="退出应用"
+                                HorizontalAlignment="Stretch"
+                                Margin="0,0,0,12"
+                                FontFamily="{StaticResource UiFont}"
+                                FontSize="12" />
+
+                            <TextBlock
+                                x:Name="AboutText"
+                                FontFamily="{StaticResource UiFont}"
+                                FontSize="10.5"
+                                LineHeight="17"
+                                TextWrapping="Wrap"
+                                Foreground="{ThemeResource InkFaintBrush}"
+                                Text="天气、运势、黄历为本地按日期随机生成的示例内容，无需联网。" />
+
+                            <TextBlock
+                                x:Name="VersionText"
+                                Margin="0,8,0,0"
+                                FontFamily="{StaticResource UiFont}"
+                                FontSize="10"
+                                Foreground="{ThemeResource InkFaintBrush}"
+                                TextWrapping="Wrap"
+                                Text="方寸便签 · 1.0" />
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- 底部渐隐：提示下方还有内容未显示完 -->
+                    <Grid
+                        x:Name="SettingsFade"
+                        Grid.Row="1"
+                        Height="54"
+                        VerticalAlignment="Bottom"
+                        CornerRadius="0,0,22,22"
+                        Visibility="Visible"
+                        IsHitTestVisible="False"
+                        Background="{ThemeResource SettingsFadeBrush}" />
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

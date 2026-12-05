@@ -1,0 +1,22 @@
+# 构建产物
+bin/
+obj/
+publish/
+
+# 开发期截图与临时脚本产物
+tools/*.png
+
+# 用户级与工具级配置
+*.user
+*.suo
+.vs/
+.idea/
+.vscode/
+
+# 本项目的工作区记忆（个人笔记，不随源码分发）
+.workbuddy/
+
+# 系统文件
+Thumbs.db
+desktop.ini
+.DS_Store

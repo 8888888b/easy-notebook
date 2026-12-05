@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>EasyNotebook</RootNamespace>
+    <AssemblyName>EasyNotebook</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <EnableMsixTooling>false</EnableMsixTooling>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <NoWarn>$(NoWarn);CS8600;CS8602;CS8603;CS8618</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.2.0" />
+    <!-- 本应用不需要 AI / 机器学习组件，显式排除以减小体积 -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.AI" Version="2.2.3" ExcludeAssets="all" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.ML" Version="2.1.70" ExcludeAssets="all" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- dotnet publish 默认不会带上 XAML 编译产物（.xbf/.pri），手动补齐，否则运行时会 XamlParseException -->
+  <Target Name="CopyXamlResources" AfterTargets="Publish">
+    <ItemGroup>
+      <XamlArtifact Include="$(OutDir)**\*.xbf" />
+      <XamlArtifact Include="$(OutDir)EasyNotebook.pri" />
+    </ItemGroup>
+    <Copy SourceFiles="@(XamlArtifact)" DestinationFiles="@(XamlArtifact->'$(PublishDir)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- 发布时移除用不到的 AI/ML 运行时（约 40MB） -->
+  <Target Name="TrimUnusedRuntime" AfterTargets="Publish">
+    <ItemGroup>
+      <UnusedRuntime Include="$(PublishDir)onnxruntime.dll" />
+      <UnusedRuntime Include="$(PublishDir)Microsoft.ML.OnnxRuntime.dll" />
+      <UnusedRuntime Include="$(PublishDir)DirectML.dll" />
+      <UnusedRuntime Include="$(PublishDir)Microsoft.Windows.AI.MachineLearning.dll" />
+      <UnusedRuntime Include="$(PublishDir)Microsoft.Windows.AI.MachineLearning.Projection.dll" />
+      <UnusedRuntime Include="$(PublishDir)Microsoft.Windows.AI.MachineLearning.winmd" />
+    </ItemGroup>
+    <Delete Files="@(UnusedRuntime)" ContinueOnError="true" />
+  </Target>
+
+</Project>
