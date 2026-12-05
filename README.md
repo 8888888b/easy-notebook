@@ -1,6 +1,7 @@
 # 方寸便签 · EasyNotebook
 
 <p>
+  <img src="https://img.shields.io/github/v/release/8888888b/easy-notebook?label=release" alt="release">
   <img src="https://img.shields.io/badge/platform-Windows%2011%20%C2%B7%2010%2019041%2B-0078D4" alt="platform">
   <img src="https://img.shields.io/badge/WinUI%203-%E8%87%AA%E5%8C%85%E5%90%AB-5C2D91" alt="WinUI 3">
   <img src="https://img.shields.io/badge/license-MIT-2ea44f" alt="MIT">
@@ -67,13 +68,19 @@
 
 只发送城市坐标或一次 IP 查询，不上传任何笔记内容。
 
-## 获取
+## 获取与安装
+
+**安装包（推荐）**：下载 [EasyNotebook-1.2.0-x64.msi](https://github.com/8888888b/easy-notebook/releases/download/v1.2.0/EasyNotebook-1.2.0-x64.msi) 双击安装。默认装到 `C:\Program Files\方寸便签\`，创建开始菜单与桌面快捷方式，可从「设置 → 应用 → 已安装的应用」卸载。
+
+**便携版**：下载 [EasyNotebook-v1.2-win-x64.zip](https://github.com/8888888b/easy-notebook/releases/download/v1.2.0/EasyNotebook-v1.2-win-x64.zip) 解压，双击 `EasyNotebook.exe`，不写注册表、不留安装目录。
+
+**从源码**：
 
 ```bash
 git clone https://github.com/8888888b/easy-notebook.git
 ```
 
-或直接下载 [Releases](https://github.com/8888888b/easy-notebook/releases) 里的压缩包，解压后双击 `EasyNotebook.exe`。
+两个包都是自包含的，不要求另装 .NET 或 Windows App SDK。安装包和 exe 都没有代码签名，首次运行 SmartScreen 会提示「更多信息 → 仍要运行」。
 
 ## 运行
 
@@ -84,6 +91,12 @@ git clone https://github.com/8888888b/easy-notebook.git
 ```powershell
 dotnet build -c Debug                                  # 调试构建
 dotnet publish -c Release -r win-x64 -o publish        # 生成可直接分发的目录
+```
+
+打包安装器需要 [WiX 5](https://wixtoolset.org/)（`dotnet tool install --global wix --version 5.0.2`）：
+
+```powershell
+wix build installer/EasyNotebook.wxs -arch x64 -o dist/EasyNotebook-1.2.0-x64.msi
 ```
 
 `RuntimeIdentifier` 与 `WindowsAppSDKSelfContained` 已在 csproj 里配好。发布目标里有两个自定义 Target：
@@ -119,6 +132,7 @@ Services/DailyInfoService.cs    每日信息聚合（有联网数据用实时，
 Services/                       其余：设置、笔记、农历、开机启动、日志
 Native/                         Win32 互操作：托盘、DWM 圆角、窗口子类化、热键
 Assets/                         图标与文档配图
+installer/EasyNotebook.wxs      WiX 安装包定义（MSI，含开始菜单与桌面快捷方式）
 tools/                          开发期截图与图标脚本，运行时不需要
 ```
 
