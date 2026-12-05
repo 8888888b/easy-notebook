@@ -21,7 +21,7 @@ public sealed partial class MainWindow : Window
     private const int DefaultWidth = 1100;
     private const int DefaultHeight = 820;
 
-    private const string RepoUrl = "https://github.com/your-name/easy-notebook";
+    private const string RepoUrl = "https://github.com/8888888b/easy-notebook";
 
     private readonly SettingsService _settingsService;
     private readonly AppSettings _settings;
@@ -292,13 +292,17 @@ public sealed partial class MainWindow : Window
         YiText.Text = info.Almanac.YiLine;
         JiText.Text = info.Almanac.JiLine;
 
+        var showZodiac = _settings.ShowHoroscope;
+        var showAlmanac = _settings.ShowAlmanac;
+
         HumidityRow.Visibility = _settings.ShowHumidity ? Visibility.Visible : Visibility.Collapsed;
         ApparentRow.Visibility = _settings.ShowHumidity ? Visibility.Visible : Visibility.Collapsed;
-        ZodiacRow.Visibility = _settings.ShowHoroscope ? Visibility.Visible : Visibility.Collapsed;
-        AlmanacRow.Visibility = _settings.ShowAlmanac ? Visibility.Visible : Visibility.Collapsed;
-        TodayCard.Visibility = _settings.ShowHoroscope || _settings.ShowAlmanac
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+
+        ZodiacRow.Visibility = showZodiac ? Visibility.Visible : Visibility.Collapsed;
+        AlmanacRow.Visibility = showAlmanac ? Visibility.Visible : Visibility.Collapsed;
+        InfoTopDivider.Visibility = showZodiac || showAlmanac ? Visibility.Visible : Visibility.Collapsed;
+        InfoMidDivider.Visibility = showZodiac && showAlmanac ? Visibility.Visible : Visibility.Collapsed;
+
         TitleWeather.Visibility = _settings.ShowWeather ? Visibility.Visible : Visibility.Collapsed;
     }
 

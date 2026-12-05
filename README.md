@@ -1,5 +1,11 @@
 # 方寸便签 · EasyNotebook
 
+<p>
+  <img src="https://img.shields.io/badge/platform-Windows%2011%20%C2%B7%2010%2019041%2B-0078D4" alt="platform">
+  <img src="https://img.shields.io/badge/WinUI%203-%E8%87%AA%E5%8C%85%E5%90%AB-5C2D91" alt="WinUI 3">
+  <img src="https://img.shields.io/badge/license-MIT-2ea44f" alt="MIT">
+</p>
+
 一个 WinUI 3 桌面便签：**主窗口 + 任务栏内嵌小条 + 桌面玻璃卡片**三个入口共用同一份「今日笔记」，
 输入即自动保存；天气、湿度、空气质量**联网实时更新**（Open-Meteo，免密钥），
 星座运势与黄历按日期生成，可在设置里逐项开关；平时收进托盘，右键即刻速记。
@@ -60,6 +66,14 @@
 | IP → 城市 | 依次尝试 `api.vore.top/api/IPdata` → `ipwho.is` → `api.ip.sb/geoip` |
 
 只发送城市坐标或一次 IP 查询，不上传任何笔记内容。
+
+## 获取
+
+```bash
+git clone https://github.com/8888888b/easy-notebook.git
+```
+
+或直接下载 [Releases](https://github.com/8888888b/easy-notebook/releases) 里的压缩包，解压后双击 `EasyNotebook.exe`。
 
 ## 运行
 
