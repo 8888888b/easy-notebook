@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -35,6 +36,45 @@ public sealed class AiBrief
     public string SourceText { get; set; } = string.Empty;
 }
 
+/// <summary>一条可用的线路。</summary>
+public sealed class AiRoute
+{
+    public string Id { get; init; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
+    public string Url { get; init; } = string.Empty;
+    public string Key { get; init; } = string.Empty;
+    public string Model { get; init; } = string.Empty;
+    /// <summary>纯文本通道：POST JSON，返回 text/plain，不走 choices[0].message。</summary>
+    public bool PlainText { get; init; }
+    public int TimeoutSeconds { get; init; } = 20;
+    public string Kind => PlainText ? "内置" : "接口";
+}
+
+/// <summary>一次线路探测结果，界面用来显示「哪条通、多快」。</summary>
+public sealed class AiProbe
+{
+    public string RouteName { get; init; } = string.Empty;
+    public bool Ok { get; init; }
+    public int Milliseconds { get; init; }
+    public string Message { get; init; } = string.Empty;
+    public bool IsCurrent { get; init; }
+
+    public string Line => Ok
+        ? $"{RouteName} · {Milliseconds} ms"
+        : $"{RouteName} · 不通：{Message}";
+}
+
+/// <summary>免 key 之外的「免费额度」服务商预设：只填 key 就能用。</summary>
+public sealed class AiPreset
+{
+    public string Id { get; init; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
+    public string Url { get; init; } = string.Empty;
+    public string Model { get; init; } = string.Empty;
+    public string KeyHint { get; init; } = string.Empty;
+    public string ApplyUrl { get; init; } = string.Empty;
+}
+
 public sealed class AiException : Exception
 {
     public AiException(string message) : base(message) { }
@@ -42,15 +82,70 @@ public sealed class AiException : Exception
 }
 
 /// <summary>
-/// AI 建议：内置一个免费的 OpenAI 兼容接口（Pollinations，匿名可用、无需密钥），
-/// 也支持用户填写自己的 base url / key / model。断网或接口异常时退回到本地规则，
-/// 保证卡片里的提醒框永远有内容。
+/// AI 建议：内置两条免密钥的匿名线路（OpenAI 兼容 + 纯文本），再叠上用户自己的
+/// 免费额度接口或自定义接口。请求按顺序尝试，一条不通就换下一条，并把这次能用的
+/// 线路记下来，下次优先走它；全都失败才退回本地规则文案。
 /// </summary>
 public sealed class AiService
 {
     /// <summary>Pollinations 的 OpenAI 兼容端点，直接 POST 即可，不需要 key。</summary>
     public const string BuiltinEndpoint = "https://text.pollinations.ai/openai";
-    public const string BuiltinModel = "openai";
+    public const string BuiltinTextEndpoint = "https://text.pollinations.ai/";
+    public const string BuiltinModel = "openai-fast";
+
+    /// <summary>免费额度服务商预设（都是 OpenAI 兼容，注册后可免费拿到 key）。</summary>
+    public static readonly IReadOnlyList<AiPreset> Presets = new[]
+    {
+        new AiPreset
+        {
+            Id = "groq", Name = "Groq（免费额度，速度快）",
+            Url = "https://api.groq.com/openai/v1/chat/completions",
+            Model = "llama-3.3-70b-versatile",
+            KeyHint = "gsk_…", ApplyUrl = "console.groq.com/keys"
+        },
+        new AiPreset
+        {
+            Id = "gemini", Name = "Google Gemini（免费额度）",
+            Url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            Model = "gemini-2.0-flash",
+            KeyHint = "AIza…", ApplyUrl = "aistudio.google.com/apikey"
+        },
+        new AiPreset
+        {
+            Id = "cerebras", Name = "Cerebras（免费额度，极快）",
+            Url = "https://api.cerebras.ai/v1/chat/completions",
+            Model = "llama3.1-8b",
+            KeyHint = "csk-…", ApplyUrl = "cloud.cerebras.ai"
+        },
+        new AiPreset
+        {
+            Id = "openrouter", Name = "OpenRouter（:free 模型）",
+            Url = "https://openrouter.ai/api/v1/chat/completions",
+            Model = "deepseek/deepseek-r1:free",
+            KeyHint = "sk-or-v1-…", ApplyUrl = "openrouter.ai/keys"
+        },
+        new AiPreset
+        {
+            Id = "mistral", Name = "Mistral（免费 tier）",
+            Url = "https://api.mistral.ai/v1/chat/completions",
+            Model = "mistral-small-latest",
+            KeyHint = "…", ApplyUrl = "console.mistral.ai/api-keys"
+        },
+        new AiPreset
+        {
+            Id = "siliconflow", Name = "硅基流动（免费模型）",
+            Url = "https://api.siliconflow.cn/v1/chat/completions",
+            Model = "Qwen/Qwen2.5-7B-Instruct",
+            KeyHint = "sk-…", ApplyUrl = "cloud.siliconflow.cn/account/ak"
+        },
+        new AiPreset
+        {
+            Id = "github", Name = "GitHub Models（免费）",
+            Url = "https://models.inference.ai.azure.com/chat/completions",
+            Model = "gpt-4o-mini",
+            KeyHint = "ghp_… / PAT", ApplyUrl = "github.com/settings/tokens"
+        },
+    };
 
     private const string BriefPrompt =
         "请基于上面这些今天的信息，用 2~3 句中文给出一条今天真正用得上的提醒。要求：具体、可执行，结合天气与待办，" +
@@ -94,25 +189,141 @@ public sealed class AiService
     /// <summary>最近一次失败原因，界面用来提示「已退回本地提醒」。</summary>
     public string? LastError { get; private set; }
 
+    /// <summary>最近一次成功的线路（跨请求记住，下次优先走它）。</summary>
+    public string? LastGoodRouteName { get; private set; }
+
+    /// <summary>最近一次请求的线路尝试记录，界面用来说明「切到哪条了」。</summary>
+    public IReadOnlyList<AiProbe> LastAttempts { get; private set; } = Array.Empty<AiProbe>();
+
+    public static AiPreset? PresetById(string? id)
+        => Presets.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
+
     public string ProviderLabel
     {
         get
         {
             var s = _settings.Current;
-            if (string.Equals(s.AiProvider, "custom", StringComparison.OrdinalIgnoreCase))
+            switch ((s.AiProvider ?? "builtin").ToLowerInvariant())
             {
-                var model = string.IsNullOrWhiteSpace(s.AiModel) ? "默认模型" : s.AiModel.Trim();
-                return "自定义接口 · " + model;
+                case "preset":
+                    var preset = PresetById(s.AiPreset);
+                    var model = string.IsNullOrWhiteSpace(s.AiModel) ? preset?.Model ?? "默认模型" : s.AiModel.Trim();
+                    return (preset?.Name.Split('（')[0] ?? "免费接口") + " · " + model;
+                case "custom":
+                    var custom = string.IsNullOrWhiteSpace(s.AiModel) ? "默认模型" : s.AiModel.Trim();
+                    return "自定义接口 · " + custom;
+                default:
+                    return "内置免费线路";
+            }
+        }
+    }
+
+    // ---------------- 线路 ----------------
+
+    /// <summary>
+    /// 当前设置下的候选线路：先用户自己的（若有），再两条匿名免费线路。
+    /// 上次成功的线路排在最前，避免每次都先撞一遍坏线路。
+    /// </summary>
+    public IReadOnlyList<AiRoute> BuildRoutes()
+    {
+        var list = new List<AiRoute>();
+        var s = _settings.Current;
+        var provider = (s.AiProvider ?? "builtin").ToLowerInvariant();
+
+        if (provider == "custom")
+        {
+            var url = NormalizeChatUrl(s.AiBaseUrl);
+            if (url.Length > 0)
+            {
+                list.Add(new AiRoute
+                {
+                    Id = "custom",
+                    Name = "我的接口",
+                    Url = url,
+                    Key = (s.AiApiKey ?? string.Empty).Trim(),
+                    Model = string.IsNullOrWhiteSpace(s.AiModel) ? "gpt-4o-mini" : s.AiModel.Trim(),
+                    TimeoutSeconds = 40
+                });
+            }
+        }
+        else if (provider == "preset")
+        {
+            var preset = PresetById(s.AiPreset);
+            var key = (s.AiPresetKey ?? string.Empty).Trim();
+            if (preset is not null && key.Length > 0)
+            {
+                list.Add(new AiRoute
+                {
+                    Id = "preset:" + preset.Id,
+                    Name = preset.Name.Split('（')[0],
+                    Url = preset.Url,
+                    Key = key,
+                    Model = string.IsNullOrWhiteSpace(s.AiModel) ? preset.Model : s.AiModel.Trim(),
+                    TimeoutSeconds = 40
+                });
+            }
+        }
+
+        // 匿名线路永远垫底：用户自己的接口挂了也能拿到提醒
+        list.Add(new AiRoute
+        {
+            Id = "builtin-openai",
+            Name = "内置 · OpenAI 兼容",
+            Url = BuiltinEndpoint,
+            Model = BuiltinModel,
+            TimeoutSeconds = 20
+        });
+        list.Add(new AiRoute
+        {
+            Id = "builtin-text",
+            Name = "内置 · 纯文本通道",
+            Url = BuiltinTextEndpoint,
+            Model = BuiltinModel,
+            PlainText = true,
+            TimeoutSeconds = 24
+        });
+
+        var last = LastGoodRouteName;
+        if (last is null) return list;
+
+        var index = list.FindIndex(r => r.Name == last);
+        if (index <= 0) return list;
+
+        var preferred = list[index];
+        list.RemoveAt(index);
+        list.Insert(0, preferred);
+        return list;
+    }
+
+    /// <summary>界面上的线路一览（含是否启用），给「AI 设置」画状态用。</summary>
+    public string RouteSummary
+    {
+        get
+        {
+            var routes = BuildRoutes();
+            var names = routes.Select(r => r.Name);
+            var active = LastGoodRouteName is { } good && routes.Any(r => r.Name == good) ? good : routes[0].Name;
+            var summary = $"共 {routes.Count} 条线路，当前走「{active}」：{string.Join(" → ", names)}";
+
+            var s = _settings.Current;
+            var provider = (s.AiProvider ?? "builtin").ToLowerInvariant();
+            if (provider == "preset" && string.IsNullOrWhiteSpace(s.AiPresetKey))
+            {
+                summary += "（填上 key 后，你的服务商会排在最前）";
+            }
+            else if (provider == "custom" && NormalizeChatUrl(s.AiBaseUrl).Length == 0)
+            {
+                summary += "（填上接口地址后，你的接口会排在最前）";
             }
 
-            return "内置免费接口";
+            return summary;
         }
     }
 
     // ---------------- 建议 ----------------
 
     /// <summary>
-    /// 取今日综合建议。指纹（日期 / 笔记 / 待办 / 天气小时）没变时直接用缓存，
+    /// 取今日综合建议。指纹（日期 / 笔记 / 待办 / 天气）没变时直接用缓存，
     /// force = true 时强制重新生成。
     /// </summary>
     public async Task<AiBrief> GetBriefAsync(bool force, CancellationToken ct = default)
@@ -143,7 +354,7 @@ public sealed class AiService
                     Signature = signature,
                     FromLocal = false,
                     Enabled = true,
-                    SourceText = ProviderLabel
+                    SourceText = SourceLabel()
                 };
                 SaveCache(brief);
                 return brief;
@@ -182,6 +393,14 @@ public sealed class AiService
         }
     }
 
+    private string SourceLabel()
+    {
+        var route = LastGoodRouteName ?? ProviderLabel;
+        return LastError is null && LastAttempts.Count <= 1
+            ? route
+            : $"{route} · 已自动切换";
+    }
+
     /// <summary>缓存可用（同指纹、未过期）时返回，否则 null。</summary>
     private AiBrief? TryCachedBrief(string signature)
     {
@@ -213,7 +432,56 @@ public sealed class AiService
         return Shorten(await RequestAsync(messages, 0.7, ct), 1200);
     }
 
-    /// <summary>测试接口是否可用，返回模型的回话或错误说明。</summary>
+    /// <summary>按线路顺序逐条测试，返回每条的结果。</summary>
+    public async Task<IReadOnlyList<AiProbe>> ProbeAllAsync(CancellationToken ct = default)
+    {
+        var routes = BuildRoutes();
+        var results = new List<AiProbe>();
+
+        foreach (var route in routes)
+        {
+            var watch = Stopwatch.StartNew();
+            try
+            {
+                await RequestAsync(
+                    new[]
+                    {
+                        new AiMessage { Role = "system", Content = "你是连通性检查助手。" },
+                        new AiMessage { Role = "user", Content = "只回复两个字：正常" }
+                    },
+                    0.1,
+                    ct,
+                    new[] { route });
+
+                results.Add(new AiProbe
+                {
+                    RouteName = route.Name,
+                    Ok = true,
+                    Milliseconds = (int)watch.ElapsedMilliseconds,
+                    Message = "正常",
+                    IsCurrent = route.Name == LastGoodRouteName
+                });
+            }
+            catch (Exception ex)
+            {
+                results.Add(new AiProbe
+                {
+                    RouteName = route.Name,
+                    Ok = false,
+                    Milliseconds = (int)watch.ElapsedMilliseconds,
+                    Message = Shorten(ex.Message, 60),
+                    IsCurrent = false
+                });
+            }
+        }
+
+        LastAttempts = results;
+        var good = results.FirstOrDefault(r => r.Ok);
+        if (good is not null) LastGoodRouteName = good.RouteName;
+        return results;
+    }
+
+    /// <summary>测试接口是否可用，返回模型的回话或错误说明（自动跳过不通的线路）。</summary>
     public async Task<(bool Ok, string Message)> TestAsync(CancellationToken ct = default)
     {
         try
@@ -270,7 +538,7 @@ public sealed class AiService
         }
         else
         {
-            var items = todos.Select(t => (t.Done ? "已完成：" : "未完成：") + t.Text);
+            var items = todos.Select(t => (t.Done ? "已完成：" : t.Priority > 0 ? "重要：" : "未完成：") + t.Text);
             sb.AppendLine($"今日待办（{todos.Count} 项，未完成 {todos.Count(t => !t.Done)} 项）：{string.Join("；", items)}");
         }
 
@@ -295,7 +563,7 @@ public sealed class AiService
         var todos = _todos.Today;
         // 天气只区分「有没有拿到」：拿到了会再生成一次，之后不再因为 10 分钟刷新反复请求
         var weather = _weather.Current is null ? "0" : "1";
-        return $"{DateTime.Today:yyyyMMdd}|{hash}|{todos.Count}/{todos.Count(t => t.Done)}|{weather}|{_settings.Current.AiProvider}|{_settings.Current.AiModel}";
+        return $"{DateTime.Today:yyyyMMdd}|{hash}|{todos.Count}/{todos.Count(t => t.Done)}|{weather}|{_settings.Current.AiProvider}|{_settings.Current.AiPreset}|{_settings.Current.AiModel}";
     }
 
     /// <summary>接口不可用时的兜底：按天气 / 待办 / 笔记 / 星座拼一条可读的提醒。</summary>
@@ -319,7 +587,12 @@ public sealed class AiService
         var remaining = todos.Count(t => !t.Done);
         if (todos.Count == 0) parts.Add("今天还没有待办，先写下一件最想完成的事");
         else if (remaining == 0) parts.Add($"待办 {todos.Count} 项已全部完成，可以早点收工");
-        else parts.Add($"还剩 {remaining} 项待办，先挑「{Shorten(todos.First(t => !t.Done).Text, 14)}」做完");
+        else
+        {
+            var urgent = todos.FirstOrDefault(t => !t.Done && t.Priority >= 2)
+                         ?? todos.First(t => !t.Done);
+            parts.Add($"还剩 {remaining} 项待办，先挑「{Shorten(urgent.Text, 14)}」做完");
+        }
 
         var note = _notes.LoadToday();
         if (string.IsNullOrWhiteSpace(note)) parts.Add("便签还空着，写一行今天的打算");
@@ -342,13 +615,74 @@ public sealed class AiService
         return await RequestAsync(messages, temperature, ct);
     }
 
-    private async Task<string> RequestAsync(IReadOnlyList<AiMessage> messages, double temperature, CancellationToken ct)
+    /// <summary>
+    /// 按顺序试线路：一条不通就换下一条，全部失败才抛出汇总错误。
+    /// routeOverride 为空时走 BuildRoutes()（用户线路 + 两条匿名线路）。
+    /// </summary>
+    private async Task<string> RequestAsync(
+        IReadOnlyList<AiMessage> messages,
+        double temperature,
+        CancellationToken ct,
+        IReadOnlyList<AiRoute>? routeOverride = null)
     {
-        var (url, key, model) = ResolveEndpoint();
+        var routes = routeOverride ?? BuildRoutes();
+        var attempts = new List<AiProbe>();
+        var errors = new List<string>();
+
+        foreach (var route in routes)
+        {
+            ct.ThrowIfCancellationRequested();
+            var watch = Stopwatch.StartNew();
+            try
+            {
+                var text = await SendAsync(route, messages, temperature, ct);
+                attempts.Add(new AiProbe
+                {
+                    RouteName = route.Name,
+                    Ok = true,
+                    Milliseconds = (int)watch.ElapsedMilliseconds,
+                    Message = "正常",
+                    IsCurrent = true
+                });
+
+                LastAttempts = attempts;
+                LastGoodRouteName = route.Name;
+                return text;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                attempts.Add(new AiProbe
+                {
+                    RouteName = route.Name,
+                    Ok = false,
+                    Milliseconds = (int)watch.ElapsedMilliseconds,
+                    Message = Shorten(ex.Message, 70)
+                });
+                errors.Add($"{route.Name}：{ex.Message}");
+                Log.Error("ai route " + route.Id, ex);
+            }
+        }
+
+        LastAttempts = attempts;
+        throw new AiException(errors.Count == 0
+            ? "没有可用的线路。"
+            : "所有线路都没通（" + string.Join("；", errors.Select(e => Shorten(e, 46))) + "）");
+    }
+
+    private async Task<string> SendAsync(AiRoute route, IReadOnlyList<AiMessage> messages, double temperature, CancellationToken ct)
+    {
+        if (route.PlainText)
+        {
+            return await SendPlainAsync(route, messages, temperature, ct);
+        }
 
         var payload = new Dictionary<string, object?>
         {
-            ["model"] = model,
+            ["model"] = route.Model,
             ["messages"] = messages.Select(m => new Dictionary<string, string>
             {
                 ["role"] = m.Role,
@@ -358,16 +692,16 @@ public sealed class AiService
             ["stream"] = false
         };
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, url);
+        using var request = new HttpRequestMessage(HttpMethod.Post, route.Url);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        if (!string.IsNullOrEmpty(key))
+        if (!string.IsNullOrEmpty(route.Key))
         {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", route.Key);
         }
         request.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(45));
+        timeout.CancelAfter(TimeSpan.FromSeconds(route.TimeoutSeconds));
 
         HttpResponseMessage response;
         try
@@ -376,11 +710,11 @@ public sealed class AiService
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new AiException("接口 45 秒内没有响应，稍后再试。");
+            throw new AiException($"{route.TimeoutSeconds} 秒内没有响应");
         }
         catch (HttpRequestException ex)
         {
-            throw new AiException("连不上接口：" + ex.Message, ex);
+            throw new AiException("连不上：" + ex.Message, ex);
         }
 
         using (response)
@@ -389,25 +723,89 @@ public sealed class AiService
 
             if (!response.IsSuccessStatusCode)
             {
-                var status = (int)response.StatusCode;
-                var custom = string.Equals(_settings.Current.AiProvider, "custom", StringComparison.OrdinalIgnoreCase);
-                var limited = status is 402 or 429
-                              || body.Contains("FREE_LIMIT", StringComparison.OrdinalIgnoreCase)
-                              || body.Contains("rate limit", StringComparison.OrdinalIgnoreCase);
-
-                if (limited)
-                {
-                    throw new AiException(custom
-                        ? $"接口提示请求过于频繁或额度用尽（HTTP {status}），稍后再试或检查账户额度。"
-                        : "内置免费接口当前排队较多（约每 45 秒一次），稍后再试，或换成自己的接口。");
-                }
-
-                var preview = Shorten(body, 180).Replace("\r", " ").Replace("\n", " ");
-                throw new AiException($"接口返回 {status}：{preview}");
+                throw new AiException(DescribeHttpError((int)response.StatusCode, body, route));
             }
 
             return ParseReply(body);
         }
+    }
+
+    /// <summary>纯文本通道：POST 同样的 JSON，但返回的是 README 式纯文本。</summary>
+    private async Task<string> SendPlainAsync(AiRoute route, IReadOnlyList<AiMessage> messages, double temperature, CancellationToken ct)
+    {
+        var payload = new Dictionary<string, object?>
+        {
+            ["model"] = route.Model,
+            ["messages"] = messages.Select(m => new Dictionary<string, string>
+            {
+                ["role"] = m.Role,
+                ["content"] = m.Content
+            }).ToArray(),
+            ["temperature"] = temperature,
+            ["referrer"] = "easy-notebook"
+        };
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, route.Url);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/plain"));
+        request.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(route.TimeoutSeconds));
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await Http.SendAsync(request, timeout.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new AiException($"{route.TimeoutSeconds} 秒内没有响应");
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new AiException("连不上：" + ex.Message, ex);
+        }
+
+        using (response)
+        {
+            var body = await response.Content.ReadAsStringAsync(timeout.Token);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new AiException(DescribeHttpError((int)response.StatusCode, body, route));
+            }
+
+            var text = (body ?? string.Empty).Trim();
+            if (text.Length == 0) throw new AiException("返回了空内容");
+            return text;
+        }
+    }
+
+    private string DescribeHttpError(int status, string body, AiRoute route)
+    {
+        var limited = status is 402 or 429
+                      || body.Contains("FREE_LIMIT", StringComparison.OrdinalIgnoreCase)
+                      || body.Contains("rate limit", StringComparison.OrdinalIgnoreCase)
+                      || body.Contains("quota", StringComparison.OrdinalIgnoreCase);
+
+        if (limited)
+        {
+            return route.Key.Length > 0
+                ? $"请求过于频繁或额度用尽（HTTP {status}）"
+                : "免费通道排队中（约每 45 秒一次）";
+        }
+
+        if (status == 401 || status == 403)
+        {
+            return $"密钥无效或没有权限（HTTP {status}）";
+        }
+
+        if (status == 404)
+        {
+            return $"接口地址或模型名不对（HTTP 404）";
+        }
+
+        var preview = Shorten(body, 90).Replace("\r", " ").Replace("\n", " ");
+        return $"返回 {status}：{preview}";
     }
 
     private static string ParseReply(string body)
@@ -445,50 +843,30 @@ public sealed class AiService
                 }
             }
 
-            throw new AiException("接口返回的内容里没有可读的文字。");
+            throw new AiException("返回内容里没有可读文字");
         }
         catch (JsonException ex)
         {
-            throw new AiException("接口返回的不是 JSON：" + Shorten(body, 120), ex);
+            throw new AiException("返回的不是 JSON：" + Shorten(body, 80), ex);
         }
     }
 
-    private (string Url, string Key, string Model) ResolveEndpoint()
+    /// <summary>把用户填的地址补成完整的 /chat/completions。</summary>
+    public static string NormalizeChatUrl(string? raw)
     {
-        var s = _settings.Current;
-        if (!string.Equals(s.AiProvider, "custom", StringComparison.OrdinalIgnoreCase))
-        {
-            return (BuiltinEndpoint, string.Empty, BuiltinModel);
-        }
+        var value = (raw ?? string.Empty).Trim().TrimEnd('/');
+        if (value.Length == 0) return string.Empty;
 
-        var raw = (s.AiBaseUrl ?? string.Empty).Trim().TrimEnd('/');
-        if (raw.Length == 0)
-        {
-            throw new AiException("还没有填写接口地址，可参考「模型」卡片里的示例。");
-        }
-
-        string url;
-        if (raw.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase))
-        {
-            url = raw;
-        }
-        else if (Regex.IsMatch(raw, @"/v\d+(?:beta)?$", RegexOptions.IgnoreCase))
-        {
-            url = raw + "/chat/completions";
-        }
-        else
-        {
-            url = raw + "/v1/chat/completions";
-        }
-
-        var model = string.IsNullOrWhiteSpace(s.AiModel) ? "gpt-4o-mini" : s.AiModel.Trim();
-        return (url, (s.AiApiKey ?? string.Empty).Trim(), model);
+        if (value.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)) return value;
+        if (value.EndsWith("/openai", StringComparison.OrdinalIgnoreCase)) return value + "/chat/completions";
+        if (Regex.IsMatch(value, @"/v\d+(?:beta)?$", RegexOptions.IgnoreCase)) return value + "/chat/completions";
+        return value + "/v1/chat/completions";
     }
 
     private static HttpClient CreateHttpClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("EasyNotebook/1.4");
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("EasyNotebook/1.5");
         return client;
     }
 

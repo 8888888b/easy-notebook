@@ -12,7 +12,8 @@
 星座运势与黄历按日期生成，可在设置里逐项开关；平时收进托盘，右键即刻速记。
 
 主窗口除了写笔记，还带**今日一览**（日期 / 天气 / 待办摘要 / 星座 / 黄历）、
-**当日待办清单**、**按天回看的历史页**和**AI 建议**（综合建议 + 对话）；配色有四套可选，其中「毛玻璃」会叠一层实时模糊的半透明背景。
+**当日待办清单**（可标重要 / 紧急）、**按天回看的历史页**、**AI 建议**（综合建议 + 对话 + 多条免费线路自动切换），
+以及一页**工具**（专注计时、写字目标、模板、剪贴板、导出、备份）；配色有四套可选，其中「毛玻璃」会叠一层实时模糊的半透明背景。
 
 界面按 **Windows 11「设置」** 的规范来做：左侧分组导航 + 圆角卡片 + 14/12 两级文字 + 强调色指示条。
 
@@ -56,13 +57,22 @@
 
 | 功能 | 说明 |
 | --- | --- |
-| Windows 设置式界面 | 左侧分「常用 / 设置」两组共 10 项，顶部带搜索框，底部是速记 / 卡片 / 小条三个快捷按钮 |
+| Windows 设置式界面 | 左侧分「常用 / 设置」两组共 11 项，顶部带搜索框，底部是速记 / 卡片 / 小条三个快捷按钮 |
 | 每日一页 | 笔记按天存为 `notes\yyyy-MM-dd.md`，输入后约 0.6 秒自动保存，三个入口共享同一份内容 |
 | 今日一览 | 日期与农历、实时天气、今日待办摘要、星座运势、黄历宜忌，一屏看完 |
 | 待办清单 | 按天一份 `todos\yyyy-MM-dd.json`，勾选即淡化、可逐条删除或一键清除已完成；未完成数量显示在侧栏徽标上 |
+| 待办优先级 | 开头写 `!` 标为重要、`!!` 标为紧急；也可点行尾小旗在三档之间切换，紧急项自动排到最前 |
 | 历史回顾 | 按天倒序列出已写过的笔记，显示日期、字数与首行摘要，右侧预览全文，可搜索过滤、一键打开文件夹 |
 | AI 建议 | 把天气、星座、运势、待办与当天笔记一起交给模型，生成一条可执行的提醒；也能在页面里直接对话 |
+| AI 多线路 | 内置两条免密钥通道，另可接 7 家免费额度服务商或自己的接口；一条不通自动换下一条，成功的线路下次优先 |
+| AI 快捷动作 | 四枚常用提问芯片、建议一键「写进便签」、一键清空当天对话 |
 | AI 提醒框 | 桌面卡片中部自动显示今日建议，天气刷新或笔记改动后自动更新；点一下跳到主窗口的 AI 页 |
+| 专注计时 | 25 / 45 / 60 分钟三档，开始、暂停、重置，进度条实时走；到点响一声 |
+| 写字目标 | 设一个每日字数目标，便签页与工具页各有一条进度条，达标后文案变成「目标达成」 |
+| 便签模板 | 晨间三问 / 晚间复盘 / 本周计划，一段空结构直接接到当天便签末尾 |
+| 剪贴板 | 一键把剪贴板里的文字接进今天的便签，不用来回切窗口 |
+| 导出 Markdown | 导出今天的笔记或全部历史（合并成一个 `.md`），写进 `export\`，原文一个字节都不动 |
+| 备份与恢复 | 笔记、待办、设置、AI 缓存打包成 zip 放进 `backup\`，保留最近 10 份；可在工具页选一份恢复 |
 | 主题 | 跟随系统 / 浅色 / 深色 / **毛玻璃** 四选一，切换后自动重启并整体换色 |
 | 毛玻璃背景 | 底层用 `DesktopAcrylicBackdrop` 实时模糊，另给一条「背景不透明度」滑块（55%–100%），越往上背景越透 |
 | 联网天气 | 实时温度、体感、湿度、风力风向、当日高低温、天气现象图标 |
@@ -91,21 +101,34 @@
 
 ## AI 建议
 
-默认走**内置免费接口**（`text.pollinations.ai/openai`，OpenAI 兼容，匿名可用、不需要密钥），装好就能用，不用注册。
+默认走**内置免费线路**，装好就能用，不用注册：
+
+| 线路 | 端点 | 说明 |
+| --- | --- | --- |
+| 内置 · OpenAI 兼容 | `text.pollinations.ai/openai` | 标准 `choices[0].message.content`，约每 45 秒一次 |
+| 内置 · 纯文本通道 | `text.pollinations.ai/` | 同样的 JSON 请求，返回纯文本，用来绕开某一条的故障 |
+
+请求按顺序尝试，**一条不通自动换下一条**；成功的那条会被记住，下次优先走它。两条都不通才退回本地提醒。
+
+想要更稳或更聪明，可以在「AI 建议 → AI 设置」里二选一：
+
+- **免费额度服务商**：填上 key 就能用，界面里直接给出申请地址。内置 7 家预设：Groq、Google Gemini、Cerebras、OpenRouter（`:free` 模型）、Mistral、硅基流动、GitHub Models。你的线路排在匿名线路前面，额度用完或报错会自动回落。
+- **自定义接口**：填 base url（如 `https://api.deepseek.com/v1`）、API Key 与模型名，任何 OpenAI 兼容服务都能接。
+
+两个按钮的区别：**测速全部**只逐条测延迟与可达性，不动保存的设置；**保存并测试**先存盘再逐条测，结果会写成 `✓ 线路 · 128 ms` 或 `✕ 线路 · 原因`。
 
 - **综合建议**：把城市天气、星座运势、黄历、今日待办和当天笔记拼成一段上下文，让模型写 2–3 句可执行的提醒；卡片里的提醒框和主窗口「AI 建议」页共用同一份结果，天气刷新或笔记改动后自动更新。
-- **对话**：同一份上下文会作为系统提示，可以直接问「今天适合出门吗」「下午先做哪件事」。
-- **自定义接口**：在「AI 建议 → AI 设置」里选「自定义接口」，填 base url（如 `https://api.deepseek.com/v1`）、API Key 与模型名即可，任何 OpenAI 兼容服务都能接。密钥只写在本机 `settings.json`。
-- **本地兜底**：接口不可用或超时会退回按天气、待办、笔记拼出来的本地提醒，标记为「本地」，提醒框不会空着。
+- **对话**：同一份上下文会作为系统提示，可以直接问「今天适合出门吗」「下午先做哪件事」；上方四枚芯片是常用问法的一键入口。
+- **本地兜底**：所有线路都不可用或超时会退回按天气、待办、笔记拼出来的本地提醒，标记为「本地」，提醒框不会空着。
 - **开关**：主窗口与卡片设置里都能一键关掉，关闭后不再发任何请求。
 
-只把当天的天气摘要、星座、待办和笔记节选发给模型（最多约 1200 字）；不想让笔记出本机时，关掉 AI 建议即可。
+只把当天的天气摘要、星座、待办和笔记节选发给模型（最多约 1200 字）；不想让笔记出本机时，关掉 AI 建议即可。密钥只写在本机 `settings.json`。
 
 ## 获取与安装
 
-**安装包（推荐）**：下载 [EasyNotebook-1.4.0-x64.msi](https://github.com/8888888b/easy-notebook/releases/download/v1.4.0/EasyNotebook-1.4.0-x64.msi) 双击安装。默认装到 `C:\Program Files\方寸便签\`，创建开始菜单与桌面快捷方式，可从「设置 → 应用 → 已安装的应用」卸载。
+**安装包（推荐）**：下载 [EasyNotebook-1.5.0-x64.msi](https://github.com/8888888b/easy-notebook/releases/download/v1.5.0/EasyNotebook-1.5.0-x64.msi) 双击安装。默认装到 `C:\Program Files\方寸便签\`，创建开始菜单与桌面快捷方式，可从「设置 → 应用 → 已安装的应用」卸载。
 
-**便携版**：下载 [EasyNotebook-v1.4-win-x64.zip](https://github.com/8888888b/easy-notebook/releases/download/v1.4.0/EasyNotebook-v1.4-win-x64.zip) 解压，双击 `EasyNotebook.exe`，不写注册表、不留安装目录。
+**便携版**：下载 [EasyNotebook-v1.5-win-x64.zip](https://github.com/8888888b/easy-notebook/releases/download/v1.5.0/EasyNotebook-v1.5-win-x64.zip) 解压，双击 `EasyNotebook.exe`，不写注册表、不留安装目录。
 
 **从源码**：
 
@@ -129,7 +152,7 @@ dotnet publish -c Release -r win-x64 -o publish        # 生成可直接分发�
 打包安装器需要 [WiX 5](https://wixtoolset.org/)（`dotnet tool install --global wix --version 5.0.2`）：
 
 ```powershell
-wix build installer/EasyNotebook.wxs -arch x64 -o dist/EasyNotebook-1.4.0-x64.msi
+wix build installer/EasyNotebook.wxs -arch x64 -o dist/EasyNotebook-1.5.0-x64.msi
 ```
 
 `RuntimeIdentifier` 与 `WindowsAppSDKSelfContained` 已在 csproj 里配好。发布目标里有两个自定义 Target：
@@ -142,12 +165,14 @@ wix build installer/EasyNotebook.wxs -arch x64 -o dist/EasyNotebook-1.4.0-x64.ms
 
 ```
 %APPDATA%\EasyNotebook\
-├─ settings.json          配置（显示项、星座、主题、背景不透明度、AI 接口、位置、城市与坐标、各入口开关）
+├─ settings.json          配置（显示项、星座、主题、背景不透明度、AI 线路、目标与专注时长、位置与城市、各入口开关）
 ├─ weather-cache.json     最近一次成功取得的天气，断网时回退显示
 ├─ ai-brief.json          当天生成的 AI 综合建议与上下文指纹，避免重复请求
 ├─ ai-chat.json           当天的 AI 对话记录，换天自动清空
 ├─ notes\2026-12-05.md    每天的笔记，纯文本，可自行备份或编辑
-├─ todos\2026-12-05.json  每天的待办清单，纯文本 JSON
+├─ todos\2026-12-05.json  每天的待办清单，纯文本 JSON（带优先级字段）
+├─ export\                导出到这里的 Markdown，工具页可以打开
+├─ backup\easy-notebook-*.zip  手动备份，保留最近 10 份
 └─ debug.log / error.log  仅在出现异常时写入
 ```
 
@@ -160,16 +185,19 @@ App.xaml(.cs)                   装配：天气服务、托盘、热键、三种
 Styles/Theme.xaml               Fluent 配色（浅/深两套）与字体
 Styles/ThemeLiquid.xaml         毛玻璃配色（与 Theme.xaml 键名一致，启动时整表替换）
 Styles/Controls.xaml            设置页组件：卡片、设置行、导航项、徽标、主题预览块、开关
-Views/MainWindow.xaml           主窗口（分组导航 + 便签 / 今日 / 待办 / 历史 / AI 建议 / 各项设置）
+Views/MainWindow.xaml           主窗口（分组导航 + 便签 / 今日 / 待办 / 历史 / AI 建议 / 工具 / 各项设置）
 Views/ChatBubble.cs             AI 对话气泡的显示模型
 Views/DoneToOpacityConverter.cs 待办完成态淡化用的值转换器
+Views/TruthyToVisibilityConverter.cs  「有优先级才显示」之类的小转换器
 Views/WidgetWindow.xaml         桌面玻璃卡片（展开态、气泡态、AI 提醒框、卡内设置）
 Views/TaskbarBandWindow.xaml    任务栏内嵌小条（时钟 / 天气 / 笔记首行）
 Views/QuickNoteWindow.xaml      托盘右键速记小窗
-Services/AiService.cs           AI 建议与对话：内置免费接口、自定义接口、上下文拼装、本地兜底与缓存
+Services/AiService.cs           AI 建议与对话：多线路自动切换、免费服务商预设、上下文拼装、本地兜底与缓存
+Services/BackupService.cs       数据备份与恢复（zip，保留最近 10 份）
+Services/ExportService.cs       笔记导出 Markdown（当天 / 全部）
 Services/WeatherService.cs      联网天气、空气、地理编码、IP 定位、本地缓存
 Services/DailyInfoService.cs    每日信息聚合（有联网数据用实时，否则本地推算）
-Services/TodoStore.cs           按天保存的待办清单（原子写、变更通知）
+Services/TodoStore.cs           按天保存的待办清单（优先级、排序、原子写、变更通知）
 Services/                       其余：设置、笔记、农历、开机启动、日志
 Native/                         Win32 互操作：托盘、DWM 圆角、Acrylic、窗口子类化、热键
 Assets/                         图标与文档配图
@@ -211,7 +239,7 @@ tools/                          开发期截图与图标脚本，运行时不需
 - 任务栏小条依赖 Explorer 的 `Shell_TrayWnd`，Explorer 重启后会延迟约 2 秒重新挂载；Windows 10 上位置可能不如 11 精准。
 - 星座运势与黄历是按日期本地生成的趣味内容，不是黄历通书，也没有天文计算。
 - 天气依赖第三方免费接口，接口宕机时会回退到本地缓存。
-- 内置 AI 接口是社区免费提供的匿名通道，高峰时可能排队、限流或不可用；这时会自动退回本地提醒，也可以换成自己的接口。
+- 内置 AI 线路是社区免费提供的匿名通道，约每 45 秒一次，高峰时会排队；两条线路共用同一个上游，所以主要用来应对端点故障而不是绕开限流。想稳定建议接自己的免费 key。
 
 ## 许可
 

@@ -14,7 +14,26 @@ public sealed class TodoItem
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
     public string Text { get; set; } = string.Empty;
     public bool Done { get; set; }
+    /// <summary>0 普通 / 1 重要（!） / 2 紧急（!!）。</summary>
+    public int Priority { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
+
+    /// <summary>列表左上角的高优先标记，空串表示普通。</summary>
+    public string PriorityMark => Priority switch
+    {
+        >= 2 => "!!",
+        1 => "!",
+        _ => string.Empty
+    };
+
+    public bool HasPriority => Priority > 0;
+
+    public string PriorityText => Priority switch
+    {
+        >= 2 => "紧急",
+        1 => "重要",
+        _ => "普通"
+    };
 }
 
 /// <summary>
@@ -110,13 +129,55 @@ public sealed class TodoStore
         var value = (text ?? string.Empty).Trim();
         if (value.Length == 0) return null;
 
-        var item = new TodoItem { Text = value };
+        // 开头写 ! 或 !! 表示重要 / 紧急，标记本身不进正文
+        var priority = 0;
+        while (priority < 2 && value.StartsWith("!", StringComparison.Ordinal))
+        {
+            priority++;
+            value = value[1..].TrimStart();
+        }
+        if (value.Length == 0) return null;
+
+        var item = new TodoItem { Text = value, Priority = priority };
         lock (_gate)
         {
             _today.Add(item);
             Persist();
         }
         return item;
+    }
+
+    /// <summary>把一条待办在 普通 / 重要 / 紧急 之间切换。</summary>
+    public void CyclePriority(string id)
+    {
+        lock (_gate)
+        {
+            var item = _today.FirstOrDefault(t => t.Id == id);
+            if (item == null) return;
+            item.Priority = (item.Priority + 1) % 3;
+            Persist();
+        }
+    }
+
+    /// <summary>未完成优先、紧急优先，其次按添加顺序。</summary>
+    public IReadOnlyList<TodoItem> Sorted
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _today
+                    .OrderBy(t => t.Done)
+                    .ThenByDescending(t => t.Priority)
+                    .ThenBy(t => t.CreatedAt)
+                    .ToList();
+            }
+        }
+    }
+
+    public int UrgentCount
+    {
+        get { lock (_gate) return _today.Count(t => !t.Done && t.Priority >= 1); }
     }
 
     public void Toggle(string id)

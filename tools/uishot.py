@@ -351,6 +351,12 @@ def main():
             user32.SetCursorPos(cx + int(cw * 0.5), cy + int(ch * 0.5))
             time.sleep(0.15)
             user32.mouse_event(0x0800, 0, 0, int(arg), 0)
+        elif cmd == "wheelat":
+            wx, wy, delta = arg.split(",")
+            force_foreground(hwnd)
+            user32.SetCursorPos(cx + int(cw * float(wx)), cy + int(ch * float(wy)))
+            time.sleep(0.15)
+            user32.mouse_event(0x0800, 0, 0, int(delta), 0)
         elif cmd == "wait":
             pass
         time.sleep(int(arg) / 1000 if cmd == "wait" else 0.4)

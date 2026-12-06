@@ -22,6 +22,7 @@ using Windows.Graphics;
 using Windows.System;
 using Windows.UI;
 using Windows.UI.ViewManagement;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace EasyNotebook.Views;
 
@@ -38,11 +39,12 @@ public sealed partial class MainWindow : Window
     private const int PageTodoIndex = 2;
     private const int PageHistoryIndex = 3;
     private const int PageAiIndex = 4;
-    private const int PageWeatherIndex = 5;
-    private const int PageAppearanceIndex = 6;
-    private const int PageThemeIndex = 7;
-    private const int PageStartupIndex = 8;
-    private const int PageAboutIndex = 9;
+    private const int PageToolsIndex = 5;
+    private const int PageWeatherIndex = 6;
+    private const int PageAppearanceIndex = 7;
+    private const int PageThemeIndex = 8;
+    private const int PageStartupIndex = 9;
+    private const int PageAboutIndex = 10;
 
     private readonly SettingsService _settingsService;
     private readonly AppSettings _settings;
@@ -51,21 +53,29 @@ public sealed partial class MainWindow : Window
     private readonly WeatherService _weatherService;
     private readonly AiService _ai;
     private readonly DailyInfoService _dailyInfo = new();
+    private readonly ExportService _export;
+    private readonly BackupService _backup;
 
     private readonly DispatcherTimer _saveTimer = new();
     private readonly DispatcherTimer _weatherTimer = new();
     private readonly DispatcherTimer _dayTimer = new();
     private readonly DispatcherTimer _glassTimer = new();
+    private readonly DispatcherTimer _focusTimer = new();
 
     private readonly List<Border> _themeTiles = new();
     private readonly ObservableCollection<ChatBubble> _chatBubbles = new();
     private readonly List<StoredChatMessage> _chatStore = new();
     private IReadOnlyList<NoteDigest> _history = Array.Empty<NoteDigest>();
+    private IReadOnlyList<BackupEntry> _backups = Array.Empty<BackupEntry>();
 
     private CancellationTokenSource? _briefCts;
     private bool _chatBusy;
     private bool _briefBusy;
     private string _chatPath = string.Empty;
+
+    private int _focusTotalSeconds = 25 * 60;
+    private int _focusRemaining = 25 * 60;
+    private bool _focusRunning;
 
     private bool _suppressTextChanged;
     private bool _suppressSettingsEvents;
@@ -94,6 +104,8 @@ public sealed partial class MainWindow : Window
         _weatherService = weatherService;
         _ai = aiService;
         _chatPath = Path.Combine(settingsService.Folder, "ai-chat.json");
+        _export = new ExportService(settingsService.Folder);
+        _backup = new BackupService(settingsService.Folder);
 
         Title = "方寸便签";
         ExtendsContentIntoTitleBar = true;
@@ -118,6 +130,11 @@ public sealed partial class MainWindow : Window
             PersistGlass();
         };
 
+        _focusTimer.Interval = TimeSpan.FromSeconds(1);
+        _focusTimer.Tick += (_, _) => OnFocusTick();
+        _focusTotalSeconds = Math.Clamp(_settings.FocusMinutes, 5, 180) * 60;
+        _focusRemaining = _focusTotalSeconds;
+
         // 滑块范围在代码里设定：XAML 里同时写 Minimum/Maximum 会触发 LoadComponent 异常
         GlassSlider.Minimum = 55;
         GlassSlider.Maximum = 100;
@@ -138,6 +155,8 @@ public sealed partial class MainWindow : Window
         RefreshInfo();
         RefreshWeatherStatus();
         UpdateThemeTiles();
+        UpdateFocusUi();
+        RefreshToolsPage();
         GoToPage(PageNoteIndex);
 
         AppWindow.Closing += OnAppWindowClosing;
@@ -170,6 +189,8 @@ public sealed partial class MainWindow : Window
         ZodiacCombo.SelectionChanged += OnZodiacChanged;
         AiSwitch.Toggled += OnAiToggled;
         AiProviderCombo.SelectionChanged += OnAiProviderChanged;
+        AiPresetCombo.SelectionChanged += OnPresetChanged;
+        GoalBox.ValueChanged += OnGoalChanged;
         _noteStore.NoteChanged += OnExternalNoteChanged;
         _weatherService.Updated += OnWeatherUpdated;
     }
@@ -206,6 +227,7 @@ public sealed partial class MainWindow : Window
         PageTodo.Visibility = page == PageTodoIndex ? Visibility.Visible : Visibility.Collapsed;
         PageHistory.Visibility = page == PageHistoryIndex ? Visibility.Visible : Visibility.Collapsed;
         PageAi.Visibility = page == PageAiIndex ? Visibility.Visible : Visibility.Collapsed;
+        PageTools.Visibility = page == PageToolsIndex ? Visibility.Visible : Visibility.Collapsed;
         PageWeather.Visibility = page == PageWeatherIndex ? Visibility.Visible : Visibility.Collapsed;
         PageAppearance.Visibility = page == PageAppearanceIndex ? Visibility.Visible : Visibility.Collapsed;
         PageTheme.Visibility = page == PageThemeIndex ? Visibility.Visible : Visibility.Collapsed;
@@ -232,6 +254,9 @@ public sealed partial class MainWindow : Window
                 ScrollChatToEnd();
                 if (_settings.AiEnabled) ChatInput.Focus(FocusState.Programmatic);
                 break;
+            case PageToolsIndex:
+                RefreshToolsPage();
+                break;
             case PageWeatherIndex:
                 _ = RefreshWeatherAsync(false);
                 break;
@@ -251,11 +276,12 @@ public sealed partial class MainWindow : Window
             2 => NavTodo,
             3 => NavHistory,
             4 => NavAi,
-            5 => NavWeather,
-            6 => NavAppearance,
-            7 => NavTheme,
-            8 => NavStartup,
-            9 => NavAbout,
+            5 => NavTools,
+            6 => NavWeather,
+            7 => NavAppearance,
+            8 => NavTheme,
+            9 => NavStartup,
+            10 => NavAbout,
             _ => NavNote
         }).IsChecked = true;
         _suppressNav = false;
@@ -306,6 +332,41 @@ public sealed partial class MainWindow : Window
     {
         var count = (NoteBox.Text ?? string.Empty).Count(c => !char.IsWhiteSpace(c));
         EditorWordCount.Text = count == 0 ? string.Empty : $"{count} 字";
+        UpdateGoalUi(count);
+    }
+
+    /// <summary>便签页与工具页共用的「今日字数 / 目标」进度。</summary>
+    private void UpdateGoalUi(int? known = null)
+    {
+        if (NoteGoalBar is null || ToolsGoalBar is null) return;
+
+        var count = known ?? (NoteBox.Text ?? string.Empty).Count(c => !char.IsWhiteSpace(c));
+        var goal = Math.Max(0, _settings.DailyWordGoal);
+        var text = goal <= 0
+            ? (count == 0 ? string.Empty : $"{count} 字")
+            : count >= goal
+                ? $"目标达成 · {count} 字"
+                : $"{count} / {goal} 字 · 还差 {goal - count}";
+
+        NoteGoalText.Text = text;
+        NoteGoalBar.Visibility = goal > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (goal > 0)
+        {
+            NoteGoalBar.Maximum = goal;
+            NoteGoalBar.Value = Math.Min(count, goal);
+        }
+
+        ToolsGoalText.Text = goal <= 0
+            ? $"今天写了 {count} 字，没有设目标。"
+            : count >= goal
+                ? $"今天 {count} 字，目标 {goal} 字，已经达成。"
+                : $"今天 {count} 字，目标 {goal} 字，还差 {goal - count} 字。";
+        ToolsGoalBar.Visibility = goal > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (goal > 0)
+        {
+            ToolsGoalBar.Maximum = goal;
+            ToolsGoalBar.Value = Math.Min(count, goal);
+        }
     }
 
     private void UpdateSaveStatus()
@@ -319,14 +380,17 @@ public sealed partial class MainWindow : Window
 
     private void RenderTodos()
     {
-        var items = _todoStore.Today.ToList();
+        var items = _todoStore.Sorted.ToList();
         TodoList.ItemsSource = items;
 
         TodoEmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
+        var urgent = _todoStore.UrgentCount;
         TodoSummaryText.Text = items.Count == 0
             ? "0 项"
-            : $"{_todoStore.Remaining} 项未完成 · 共 {items.Count} 项";
+            : urgent > 0
+                ? $"{_todoStore.Remaining} 项未完成 · 共 {items.Count} 项 · {urgent} 项标了优先级"
+                : $"{_todoStore.Remaining} 项未完成 · 共 {items.Count} 项";
 
         UpdateTodoBadge();
         RefreshTodayTodo();
@@ -381,6 +445,13 @@ public sealed partial class MainWindow : Window
     {
         if (sender is not Button { DataContext: TodoItem item }) return;
         _todoStore.Remove(item.Id);
+        RenderTodos();
+    }
+
+    private void OnCycleTodoPriority(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: TodoItem item }) return;
+        _todoStore.CyclePriority(item.Id);
         RenderTodos();
     }
 
@@ -575,44 +646,164 @@ public sealed partial class MainWindow : Window
     {
         if (_suppressSettingsEvents) return;
 
-        var custom = AiProviderCombo.SelectedIndex == 1;
-        AiCustomPanel.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
+        var mode = AiProviderCombo.SelectedIndex switch
+        {
+            2 => "custom",
+            1 => "preset",
+            _ => "builtin"
+        };
 
-        var provider = custom ? "custom" : "builtin";
-        if (provider == _settings.AiProvider) return;
+        AiCustomPanel.Visibility = mode == "custom" ? Visibility.Visible : Visibility.Collapsed;
+        AiPresetPanel.Visibility = mode == "preset" ? Visibility.Visible : Visibility.Collapsed;
 
-        _settingsService.Update(s => s.AiProvider = provider);
-        AiTestText.Text = custom
-            ? "填好地址和密钥后点「保存并测试」。"
-            : "内置接口开箱可用，点「保存并测试」确认能通。";
+        if (mode != _settings.AiProvider)
+        {
+            _settingsService.Update(s => s.AiProvider = mode);
+            _ = RefreshAiBriefAsync(true);
+            App.Current.ApplySettingsToWindows();
+        }
+
+        AiTestText.Text = mode switch
+        {
+            "custom" => "填好地址和密钥后点「保存并测试」，会按顺序试每条线路。",
+            "preset" => "选一家、填上免费 key 就能用；额度用完会自动退回内置线路。",
+            _ => "内置两条免费线路，一条不通会自动换下一条。"
+        };
+        UpdateAiRouteText();
+    }
+
+    private void OnPresetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSettingsEvents || AiPresetCombo.SelectedIndex < 0) return;
+        if (AiPresetCombo.SelectedIndex >= AiService.Presets.Count) return;
+
+        var preset = AiService.Presets[AiPresetCombo.SelectedIndex];
+        _settingsService.Update(s => s.AiPreset = preset.Id);
+
+        _suppressSettingsEvents = true;
+        AiPresetModelBox.Text = preset.Model;
+        _suppressSettingsEvents = false;
+
+        AiPresetHint.Text = $"默认模型 {preset.Model}，额度用完会自动退回内置线路。";
+        AiPresetKeyHint.Text = $"没有 key 可以去 {preset.ApplyUrl} 免费申请；key 只写进本机的 settings.json。";
+        UpdateAiRouteText();
         _ = RefreshAiBriefAsync(true);
-        App.Current.ApplySettingsToWindows();
     }
 
     private async void OnSaveAiSettings(object sender, RoutedEventArgs e)
     {
+        var mode = AiProviderCombo.SelectedIndex switch
+        {
+            2 => "custom",
+            1 => "preset",
+            _ => "builtin"
+        };
+
+        var preset = AiPresetCombo.SelectedIndex >= 0 && AiPresetCombo.SelectedIndex < AiService.Presets.Count
+            ? AiService.Presets[AiPresetCombo.SelectedIndex]
+            : AiService.Presets[0];
+
         _settingsService.Update(s =>
         {
-            s.AiProvider = AiProviderCombo.SelectedIndex == 1 ? "custom" : "builtin";
-            s.AiBaseUrl = (AiBaseUrlBox.Text ?? string.Empty).Trim();
-            s.AiApiKey = AiKeyBox.Password ?? string.Empty;
-            s.AiModel = (AiModelBox.Text ?? string.Empty).Trim();
+            s.AiProvider = mode;
+            if (mode == "preset")
+            {
+                s.AiPreset = preset.Id;
+                s.AiPresetKey = AiPresetKeyBox.Password ?? string.Empty;
+                s.AiModel = (AiPresetModelBox.Text ?? string.Empty).Trim();
+            }
+            else if (mode == "custom")
+            {
+                s.AiBaseUrl = (AiBaseUrlBox.Text ?? string.Empty).Trim();
+                s.AiApiKey = AiKeyBox.Password ?? string.Empty;
+                s.AiModel = (AiModelBox.Text ?? string.Empty).Trim();
+            }
         });
 
         AiTestButton.IsEnabled = false;
-        AiTestText.Text = "正在测试接口…";
+        AiProbeButton.IsEnabled = false;
+        AiTestText.Text = "正在按顺序测试线路…";
 
-        var (ok, message) = await _ai.TestAsync();
-        var preview = message.Replace("\r", " ").Replace("\n", " ").Trim();
-        if (preview.Length > 48) preview = preview[..48] + "…";
-
-        AiTestText.Text = ok
-            ? $"连通正常，模型回复「{preview}」。"
-            : "没通：" + preview;
+        var results = await _ai.ProbeAllAsync();
+        AiTestText.Text = results.Count == 0
+            ? "没有可用的线路。"
+            : string.Join("\n", results.Select(r => (r.Ok ? "✓ " : "✕ ") + r.Line));
 
         AiTestButton.IsEnabled = true;
-        if (ok) _ = RefreshAiBriefAsync(true);
+        AiProbeButton.IsEnabled = true;
+        UpdateAiRouteText();
+
+        if (results.Any(r => r.Ok)) _ = RefreshAiBriefAsync(true);
         App.Current.ApplySettingsToWindows();
+    }
+
+    private async void OnProbeAllRoutes(object sender, RoutedEventArgs e)
+    {
+        AiProbeButton.IsEnabled = false;
+        AiTestButton.IsEnabled = false;
+        AiTestText.Text = "正在逐条测速…";
+
+        var results = await _ai.ProbeAllAsync();
+        AiTestText.Text = results.Count == 0
+            ? "没有可用的线路。"
+            : string.Join("\n", results.Select(r => (r.Ok ? "✓ " : "✕ ") + r.Line));
+
+        AiProbeButton.IsEnabled = true;
+        AiTestButton.IsEnabled = true;
+        UpdateAiRouteText();
+    }
+
+    private void UpdateAiRouteText()
+    {
+        if (AiRouteText is null) return;
+        var summary = _ai.RouteSummary;
+        AiRouteText.Text = string.IsNullOrWhiteSpace(_ai.LastError)
+            ? summary
+            : summary + "\n最近一次失败：" + _ai.LastError;
+    }
+
+    private void OnInsertBriefToNote(object sender, RoutedEventArgs e)
+    {
+        var text = (AiBriefText.Text ?? string.Empty).Trim();
+        if (text.Length == 0 || text.StartsWith("AI 建议已关闭", StringComparison.Ordinal))
+        {
+            AiTestText.Text = "还没有可写入的建议。";
+            return;
+        }
+
+        var current = (NoteBox.Text ?? string.Empty).TrimEnd();
+        NoteBox.Text = current + (current.Length > 0 ? "\r" : string.Empty) + "✦ " + text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r");
+        FlushNote();
+        UpdateWordCount();
+        AiTestText.Text = "已把这条建议写进今天的便签。";
+    }
+
+    private void OnQuickAsk(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string prompt }) return;
+        if (!_settings.AiEnabled)
+        {
+            AiTestText.Text = "AI 建议已关闭，先在上面打开开关。";
+            return;
+        }
+
+        ChatInput.Text = prompt;
+        _ = SendChatAsync();
+    }
+
+    private void OnClearChat(object sender, RoutedEventArgs e)
+    {
+        if (_chatBubbles.Count == 0)
+        {
+            AiTestText.Text = "今天还没有对话记录。";
+            return;
+        }
+
+        _chatStore.Clear();
+        _chatBubbles.Clear();
+        SaveChat();
+        UpdateChatEmpty();
+        AiTestText.Text = "今天的对话已清空。";
     }
 
     private void UpdateAiAvailability()
@@ -621,7 +812,9 @@ public sealed partial class MainWindow : Window
         ChatInput.IsEnabled = on;
         ChatSendButton.IsEnabled = on && !_chatBusy;
         AiBriefRefreshButton.IsEnabled = on && !_briefBusy;
-        AiCustomPanel.Visibility = AiProviderCombo.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        AiBriefInsertButton.IsEnabled = on;
+        AiCustomPanel.Visibility = AiProviderCombo.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+        AiPresetPanel.Visibility = AiProviderCombo.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnChatInputKeyDown(object sender, KeyRoutedEventArgs e)
@@ -770,6 +963,347 @@ public sealed partial class MainWindow : Window
         {
             Log.Error("ai chat save", ex);
         }
+    }
+
+    // ---------------- 工具：模板 / 剪贴板 / 导出 / 备份 ----------------
+
+    private const string MorningTemplate =
+        "\n【晨间三问】\n1. 今天最重要的一件事：\n2. 最想避开的一件事：\n3. 想留一点时间做什么：";
+
+    private const string EveningTemplate =
+        "\n【晚间复盘】\n今天完成了：\n卡住的地方：\n明天第一件事：";
+
+    private const string WeekTemplate =
+        "\n【本周计划】\n目标：\n拆成三步：1)  2)  3)\n需要谁帮忙：";
+
+    private void OnInsertMorningTemplate(object sender, RoutedEventArgs e) => InsertTemplate(MorningTemplate, "晨间三问");
+
+    private void OnInsertEveningTemplate(object sender, RoutedEventArgs e) => InsertTemplate(EveningTemplate, "晚间复盘");
+
+    private void OnInsertWeekTemplate(object sender, RoutedEventArgs e) => InsertTemplate(WeekTemplate, "本周计划");
+
+    /// <summary>在今天的便签末尾接一段模板；不覆盖已有内容。</summary>
+    private void InsertTemplate(string block, string name)
+    {
+        if (_page != PageNoteIndex) GoToPage(PageNoteIndex);
+
+        var current = (NoteBox.Text ?? string.Empty).TrimEnd();
+        NoteBox.Text = current + "\r" + block.Replace("\n", "\r") + "\r";
+        NoteBox.SelectionStart = NoteBox.Text.Length;
+        NoteBox.Focus(FocusState.Programmatic);
+        FlushNote();
+        UpdateWordCount();
+
+        StatusText.Text = $"已插入「{name}」";
+        ReportTools($"已把「{name}」接到今天的便签末尾。");
+    }
+
+    private async void OnPasteClipboard(object sender, RoutedEventArgs e)
+    {
+        string text;
+        try
+        {
+            var view = Clipboard.GetContent();
+            if (!view.Contains(StandardDataFormats.Text))
+            {
+                ReportTools("剪贴板里没有文字。");
+                StatusText.Text = "剪贴板里没有文字";
+                return;
+            }
+
+            text = (await view.GetTextAsync()).Trim();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("clipboard read", ex);
+            ReportTools("读取剪贴板失败，可能被其他程序占用。");
+            return;
+        }
+
+        if (text.Length == 0)
+        {
+            ReportTools("剪贴板里没有文字。");
+            return;
+        }
+
+        var current = (NoteBox.Text ?? string.Empty).TrimEnd();
+        var separator = current.Length == 0 ? string.Empty : "\r";
+        NoteBox.Text = current + separator + text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r");
+        NoteBox.SelectionStart = NoteBox.Text.Length;
+        FlushNote();
+        UpdateWordCount();
+
+        ReportTools($"已把剪贴板里的 {text.Length} 字贴进今天的便签。");
+        StatusText.Text = "已贴入剪贴板内容";
+    }
+
+    private void OnExportToday(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var path = _export.ExportToday(NoteBox.Text ?? string.Empty);
+            ExportHintText.Text = "上次导出：" + Path.GetFileName(path);
+            ReportTools("已导出今天的笔记：" + path);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("export today", ex);
+            ReportTools("导出失败：" + ex.Message);
+        }
+    }
+
+    private void OnExportAll(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var history = _noteStore.Enumerate();
+            var path = _export.ExportAll(history);
+            ExportHintText.Text = "上次导出：" + Path.GetFileName(path);
+            ReportTools($"已把 {history.Count} 天的笔记合并导出：" + path);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("export all", ex);
+            ReportTools("导出失败：" + ex.Message);
+        }
+    }
+
+    private void OnOpenExportFolder(object sender, RoutedEventArgs e)
+        => OpenFolder(_export.Folder, "export");
+
+    private void OnCreateBackup(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var path = _backup.Create(_settingsService.Folder);
+            RefreshBackupList();
+            ReportTools("已备份到：" + path);
+            PlayBeep();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("backup create", ex);
+            ReportTools("备份失败：" + ex.Message);
+        }
+    }
+
+    private void OnOpenBackupFolder(object sender, RoutedEventArgs e)
+        => OpenFolder(_backup.Folder, "backup");
+
+    private async void OnRestoreBackup(object sender, RoutedEventArgs e)
+    {
+        var index = BackupCombo.SelectedIndex;
+        if (index < 0 || index >= _backups.Count)
+        {
+            ReportTools("先选一份备份再恢复。");
+            return;
+        }
+
+        var entry = _backups[index];
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root.XamlRoot,
+            Title = "从备份恢复",
+            Content = $"将用「{entry.TimeText} · {entry.SizeText}」覆盖同名的笔记与待办，现在的内容会被替换，且无法撤销。",
+            PrimaryButtonText = "恢复",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        try
+        {
+            _backup.Restore(entry.Path);
+            _settingsService.Reload();
+            LoadNote();
+            _todoStore.Reload();
+            RenderTodos();
+            LoadHistory();
+            ReportTools("已恢复。若发现主题、天气等设置没变，重启一次即可全部生效。");
+            PlayBeep();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("backup restore", ex);
+            ReportTools("恢复失败：" + ex.Message);
+        }
+    }
+
+    private void RefreshBackupList()
+    {
+        _backups = _backup.List();
+
+        if (BackupCombo is not null)
+        {
+            BackupCombo.Items.Clear();
+            foreach (var entry in _backups)
+            {
+                BackupCombo.Items.Add(entry.Line);
+            }
+            if (_backups.Count > 0) BackupCombo.SelectedIndex = 0;
+            RestoreButton.IsEnabled = _backups.Count > 0;
+        }
+
+        if (BackupHintText is not null)
+        {
+            BackupHintText.Text = _backups.Count == 0
+                ? "还没有备份，点「立即备份」生成第一份。"
+                : $"共 {_backups.Count} 份，最近一次 {_backups[0].TimeText}。";
+        }
+    }
+
+    private void ReportTools(string message)
+    {
+        if (ToolsResultText is not null) ToolsResultText.Text = message;
+    }
+
+    private static void OpenFolder(string path, string label)
+    {
+        try
+        {
+            Directory.CreateDirectory(path);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = path,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Error("open " + label, ex);
+        }
+    }
+
+    private void RefreshToolsPage()
+    {
+        if (PageTools is null) return;
+        RefreshBackupList();
+        UpdateGoalUi();
+        UpdateFocusUi();
+        if (GoalBox is not null) GoalBox.Value = Math.Max(0, _settings.DailyWordGoal);
+    }
+
+    // ---------------- 工具：专注计时 ----------------
+
+    private void OnFocusPreset(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string tag } || !int.TryParse(tag, out var minutes)) return;
+        _focusRunning = false;
+        _focusTimer.Stop();
+        _focusTotalSeconds = minutes * 60;
+        _focusRemaining = _focusTotalSeconds;
+        _settingsService.Update(s => s.FocusMinutes = minutes);
+        UpdateFocusUi($"已选 {minutes} 分钟，点「开始」。");
+    }
+
+    private void OnFocusStartPause(object sender, RoutedEventArgs e)
+    {
+        if (_focusRemaining <= 0) _focusRemaining = _focusTotalSeconds;
+
+        _focusRunning = !_focusRunning;
+        if (_focusRunning)
+        {
+            _focusTimer.Start();
+            UpdateFocusUi();
+        }
+        else
+        {
+            _focusTimer.Stop();
+            UpdateFocusUi("已暂停，再点一次继续。");
+        }
+    }
+
+    private void OnFocusReset(object sender, RoutedEventArgs e)
+    {
+        _focusRunning = false;
+        _focusTimer.Stop();
+        _focusRemaining = _focusTotalSeconds;
+        UpdateFocusUi("已重置。");
+    }
+
+    private void OnFocusTick()
+    {
+        if (_focusRemaining > 0) _focusRemaining--;
+
+        if (_focusRemaining <= 0)
+        {
+            _focusRunning = false;
+            _focusTimer.Stop();
+            PlayBeep();
+            UpdateFocusUi($"这 {_focusTotalSeconds / 60} 分钟走完了，起来动一下。");
+        }
+        else
+        {
+            UpdateFocusUi();
+        }
+    }
+
+    private void UpdateFocusUi(string? state = null)
+    {
+        if (FocusClockText is null) return;
+
+        var minutes = Math.Max(0, _focusRemaining) / 60;
+        var seconds = Math.Max(0, _focusRemaining) % 60;
+        FocusClockText.Text = $"{minutes:00}:{seconds:00}";
+
+        FocusBar.Value = _focusTotalSeconds <= 0
+            ? 0
+            : (1 - (double)_focusRemaining / _focusTotalSeconds) * 100;
+
+        FocusStartButton.Content = _focusRunning ? "暂停" : "开始";
+
+        if (state is not null)
+        {
+            FocusStateText.Text = state;
+        }
+        else if (_focusRunning)
+        {
+            FocusStateText.Text = $"专注中 · 共 {_focusTotalSeconds / 60} 分钟";
+        }
+        else if (_focusRemaining < _focusTotalSeconds && _focusRemaining > 0)
+        {
+            FocusStateText.Text = $"剩 {_focusTotalSeconds / 60} 分钟里的 {_focusRemaining / 60} 分 {_focusRemaining % 60} 秒。";
+        }
+        else
+        {
+            FocusStateText.Text = "选一段时间，然后开始。到点会响一声。";
+        }
+
+        foreach (var (button, minutes2) in new[] { (FocusPreset25, 25), (FocusPreset45, 45), (FocusPreset60, 60) })
+        {
+            if (button is null) continue;
+            var selected = _focusTotalSeconds == minutes2 * 60;
+            button.FontWeight = selected
+                ? Microsoft.UI.Text.FontWeights.SemiBold
+                : Microsoft.UI.Text.FontWeights.Normal;
+        }
+    }
+
+    private void PlayBeep()
+    {
+        if (!_settings.SoundEnabled) return;
+        try
+        {
+            NativeMethods.MessageBeep(0);
+        }
+        catch { /* 没有声卡就算了 */ }
+    }
+
+    // ---------------- 工具：目标 ----------------
+
+    private void OnGoalChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (_suppressSettingsEvents) return;
+        var goal = double.IsNaN(args.NewValue) ? 0 : (int)Math.Round(args.NewValue);
+        goal = Math.Max(0, goal);
+        if (goal == _settings.DailyWordGoal) return;
+
+        _settingsService.Update(s => s.DailyWordGoal = goal);
+        UpdateGoalUi();
+        GoalHintText.Text = goal <= 0
+            ? "已关闭目标，便签页只显示字数。"
+            : $"每天写满 {goal} 字，进度条会填满。";
     }
 
     // ---------------- 今日信息 ----------------
@@ -976,15 +1510,43 @@ public sealed partial class MainWindow : Window
         AiSwitch.IsOn = _settings.AiEnabled;
         if (AiProviderCombo.Items.Count == 0)
         {
-            AiProviderCombo.Items.Add("内置免费");
+            AiProviderCombo.Items.Add("内置免费线路（自动切换）");
+            AiProviderCombo.Items.Add("免费额度服务商（填 key）");
             AiProviderCombo.Items.Add("自定义接口");
         }
-        AiProviderCombo.SelectedIndex = _settings.AiProvider == "custom" ? 1 : 0;
-        AiCustomPanel.Visibility = _settings.AiProvider == "custom" ? Visibility.Visible : Visibility.Collapsed;
+
+        var mode = (_settings.AiProvider ?? "builtin").ToLowerInvariant();
+        AiProviderCombo.SelectedIndex = mode switch
+        {
+            "custom" => 2,
+            "preset" => 1,
+            _ => 0
+        };
+
+        if (AiPresetCombo.Items.Count == 0)
+        {
+            foreach (var preset in AiService.Presets)
+            {
+                AiPresetCombo.Items.Add(preset.Name);
+            }
+        }
+
+        var presets = AiService.Presets.ToList();
+        var presetIndex = presets.FindIndex(p => p.Id == (_settings.AiPreset ?? string.Empty));
+        AiPresetCombo.SelectedIndex = presetIndex >= 0 ? presetIndex : 0;
+        var activePreset = presets[Math.Max(0, AiPresetCombo.SelectedIndex)];
+        AiPresetKeyBox.Password = _settings.AiPresetKey ?? string.Empty;
+        AiPresetModelBox.Text = string.IsNullOrWhiteSpace(_settings.AiModel) ? activePreset.Model : _settings.AiModel;
+        AiPresetHint.Text = $"默认模型 {activePreset.Model}，额度用完会自动退回内置线路。";
+        AiPresetKeyHint.Text = $"没有 key 可以去 {activePreset.ApplyUrl} 免费申请；key 只写进本机的 settings.json。";
+
+        AiPresetPanel.Visibility = mode == "preset" ? Visibility.Visible : Visibility.Collapsed;
+        AiCustomPanel.Visibility = mode == "custom" ? Visibility.Visible : Visibility.Collapsed;
         AiBaseUrlBox.Text = _settings.AiBaseUrl;
         AiKeyBox.Password = _settings.AiApiKey;
         AiModelBox.Text = _settings.AiModel;
         UpdateAiAvailability();
+        UpdateAiRouteText();
 
         CityBox.Text = _settings.WeatherCity;
         CityHintText.Text = string.IsNullOrEmpty(_settings.WeatherCity)
@@ -1306,6 +1868,7 @@ public sealed partial class MainWindow : Window
         _weatherTimer.Stop();
         _dayTimer.Stop();
         _glassTimer.Stop();
+        _focusTimer.Stop();
         _briefCts?.Cancel();
         _noteStore.NoteChanged -= OnExternalNoteChanged;
         _weatherService.Updated -= OnWeatherUpdated;
@@ -1318,7 +1881,9 @@ public sealed partial class MainWindow : Window
         ApplyTheme();
         RefreshInfo();
         RenderTodos();
+        UpdateGoalUi();
         if (_page == PageAiIndex && _settings.AiEnabled) _ = RefreshAiBriefAsync(false);
+        if (_page == PageToolsIndex) RefreshToolsPage();
     }
 
     // ---------------- 按钮 ----------------

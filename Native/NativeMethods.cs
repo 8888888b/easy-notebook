@@ -136,6 +136,10 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern bool IsWindowVisible(IntPtr hWnd);
 
+    /// <summary>系统提示音；0 = 默认提示音。</summary>
+    [DllImport("user32.dll")]
+    public static extern bool MessageBeep(uint uType);
+
     [DllImport("user32.dll")]
     public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
 

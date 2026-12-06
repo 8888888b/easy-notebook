@@ -26,8 +26,14 @@ public sealed class AppSettings
     /// <summary>AI 建议总开关；关闭后卡片与 AI 页都不再请求接口。</summary>
     public bool AiEnabled { get; set; } = true;
 
-    /// <summary>builtin —— 内置免费接口；custom —— 用户自填 OpenAI 兼容接口。</summary>
+    /// <summary>builtin —— 内置免费线路（自动切换）；preset —— 免费额度服务商；custom —— 自填 OpenAI 兼容接口。</summary>
     public string AiProvider { get; set; } = "builtin";
+
+    /// <summary>免费额度服务商 id，例如 groq / gemini / openrouter。</summary>
+    public string AiPreset { get; set; } = "groq";
+
+    /// <summary>免费额度服务商的 key（与自定义接口分开存，切来切去不用重填）。</summary>
+    public string AiPresetKey { get; set; } = string.Empty;
 
     /// <summary>自定义接口地址，例如 https://api.deepseek.com/v1 。</summary>
     public string AiBaseUrl { get; set; } = string.Empty;
@@ -40,6 +46,15 @@ public sealed class AppSettings
 
     /// <summary>毛玻璃强度：0.55 最透，1.0 完全不透明。</summary>
     public double GlassOpacity { get; set; } = 0.74;
+
+    /// <summary>每日写字目标，0 表示不设目标。</summary>
+    public int DailyWordGoal { get; set; } = 300;
+
+    /// <summary>专注计时的分钟数（25 / 45 / 60）。</summary>
+    public int FocusMinutes { get; set; } = 25;
+
+    /// <summary>专注结束、备份完成等操作是否响一声。</summary>
+    public bool SoundEnabled { get; set; } = true;
 
     public bool ShowOnStart { get; set; } = true;
 
@@ -127,6 +142,13 @@ public sealed class SettingsService
     {
         mutate(Current);
         Save();
+    }
+
+    /// <summary>从磁盘重新读一遍（备份恢复后调用）。</summary>
+    public void Reload()
+    {
+        Current = Load();
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>星座设置为该值时表示按当天日期自动推算。</summary>

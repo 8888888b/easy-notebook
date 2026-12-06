@@ -557,7 +557,7 @@ public sealed partial class WidgetWindow : Window
         }
         ThemeCombo.SelectedIndex = _settings.Theme switch { "light" => 1, "dark" => 2, _ => 0 };
 
-        VersionText.Text = "方寸便签 · 1.4 · " + _noteStore.NotesFolder;
+        VersionText.Text = "方寸便签 · 1.5 · " + _noteStore.NotesFolder;
         _suppressSettingsEvents = false;
     }
 

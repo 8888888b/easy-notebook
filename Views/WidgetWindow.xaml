@@ -609,7 +609,7 @@
                                 FontSize="10"
                                 Foreground="{ThemeResource InkFaintBrush}"
                                 TextWrapping="Wrap"
-                                Text="方寸便签 · 1.4" />
+                                Text="方寸便签 · 1.5" />
                         </StackPanel>
                     </ScrollViewer>
 
