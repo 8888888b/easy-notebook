@@ -20,8 +20,11 @@ public sealed class AppSettings
     public bool AlwaysOnTop { get; set; } = true;
     public bool LaunchAtStartup { get; set; } = false;
 
-    /// <summary>system / light / dark</summary>
+    /// <summary>system / light / dark / liquid</summary>
     public string Theme { get; set; } = "system";
+
+    /// <summary>毛玻璃强度：0.55 最透，1.0 完全不透明。</summary>
+    public double GlassOpacity { get; set; } = 0.74;
 
     public bool ShowOnStart { get; set; } = true;
 

@@ -61,13 +61,19 @@ public static class WindowHelper
 
     public static void SetAlwaysOnTop(Window window, bool topmost)
     {
-        var appWindow = GetAppWindow(window);
-        if (appWindow.Presenter is OverlappedPresenter presenter)
+        // 启动瞬间 SyncShell 可能早于窗口句柄就绪，这里直接跳过，避免空引用
+        var hwnd = Handle(window);
+        if (hwnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        var appWindow = AppWindow.GetFromWindowId(Win32Interop.GetWindowIdFromWindow(hwnd));
+        if (appWindow?.Presenter is OverlappedPresenter presenter)
         {
             presenter.IsAlwaysOnTop = topmost;
         }
 
-        var hwnd = Handle(window);
         NativeMethods.SetWindowPos(hwnd, topmost ? NativeMethods.HWND_TOPMOST : NativeMethods.HWND_NOTOPMOST,
             0, 0, 0, 0, NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
     }

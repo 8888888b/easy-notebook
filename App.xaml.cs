@@ -14,6 +14,7 @@ public partial class App : Application
 
     public SettingsService SettingsService { get; private set; } = null!;
     public NoteStore NoteStore { get; private set; } = null!;
+    public TodoStore TodoStore { get; private set; } = null!;
     public WeatherService Weather { get; private set; } = null!;
     public WidgetWindow Widget { get; private set; } = null!;
     public MainWindow? Main { get; private set; }
@@ -24,29 +25,68 @@ public partial class App : Application
     private NativeMethods.SubclassProc? _hookProc;
     private bool _exiting;
     private int _taskbarCreatedMessage;
+    private readonly string _presetTheme = "system";
 
     public App()
     {
-        // 应用级主题必须在创建任何窗口前设定，TextBox 等原生文本控件按应用主题取色
         try
         {
-            var preload = new SettingsService();
-            if (preload.Current.Theme == "dark")
-            {
-                RequestedTheme = ApplicationTheme.Dark;
-            }
-            else if (preload.Current.Theme == "light")
-            {
-                RequestedTheme = ApplicationTheme.Light;
-            }
+            _presetTheme = new SettingsService().Current.Theme;
         }
         catch { /* ignore */ }
 
+        // 应用级主题必须在创建任何窗口前设定，TextBox 等原生文本控件按应用主题取色
+        if (_presetTheme == "dark")
+        {
+            RequestedTheme = ApplicationTheme.Dark;
+        }
+        else if (_presetTheme is "light" or "liquid")
+        {
+            RequestedTheme = ApplicationTheme.Light;
+        }
+
         InitializeComponent();
+
         UnhandledException += (_, e) =>
         {
             LogError(e.Exception);
         };
+    }
+
+    /// <summary>
+    /// 液态玻璃：把 Theme.xaml 那一格直接换成 ThemeLiquid.xaml（键名完全一致）。
+    /// 不能靠「追加后再覆盖」—— 合并字典里同名键的优先级不保证，实测追加无效。
+    /// 另外必须等 Application 初始化完成后再动 Resources：在 App 构造函数里访问会抛
+    /// COMException 0x8000FFFF，主题会静默不生效。
+    /// </summary>
+    private static void ApplyLiquidPalette()
+    {
+        try
+        {
+            var dicts = Current.Resources.MergedDictionaries;
+            var liquid = new ResourceDictionary
+            {
+                Source = new Uri("ms-appx:///Styles/ThemeLiquid.xaml")
+            };
+
+            for (var i = 0; i < dicts.Count; i++)
+            {
+                var source = dicts[i].Source?.OriginalString ?? string.Empty;
+                if (source.Contains("Theme.xaml", StringComparison.OrdinalIgnoreCase))
+                {
+                    dicts[i] = liquid;
+                    Log.Trace($"liquid palette swapped at {i}, dicts={dicts.Count}");
+                    return;
+                }
+            }
+
+            dicts.Insert(1, liquid);
+            Log.Trace($"liquid palette inserted, dicts={dicts.Count}");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("liquid theme", ex);
+        }
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -55,7 +95,13 @@ public partial class App : Application
         {
             SettingsService = new SettingsService();
             NoteStore = new NoteStore(SettingsService.Folder);
+            TodoStore = new TodoStore(SettingsService.Folder);
             Weather = new WeatherService(SettingsService);
+
+            if (_presetTheme == "liquid")
+            {
+                ApplyLiquidPalette();
+            }
 
             Widget = new WidgetWindow(SettingsService, NoteStore, Weather);
             InstallWindowHook();
@@ -103,7 +149,7 @@ public partial class App : Application
     {
         if (Main == null)
         {
-            Main = new MainWindow(SettingsService, NoteStore, Weather);
+            Main = new MainWindow(SettingsService, NoteStore, TodoStore, Weather);
             Main.AppWindow.Closing += OnMainClosing;
         }
 
@@ -314,9 +360,13 @@ public partial class App : Application
         try
         {
             Widget.FlushPendingSave();
+
             var exe = Environment.ProcessPath;
             if (!string.IsNullOrEmpty(exe))
             {
+                // 先交出单实例锁，再拉起新进程，新进程才会成为主实例
+                Program.ReleasePrimary();
+
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = exe,

@@ -752,7 +752,21 @@ public sealed partial class WidgetWindow : Window
         AppWindowRef.Hide();
     }
 
-    public bool IsWidgetVisible => AppWindowRef.IsVisible;
+    public bool IsWidgetVisible
+    {
+        get
+        {
+            // 启动瞬间窗口句柄可能还没就绪，此时当作不可见
+            try
+            {
+                return AppWindowRef?.IsVisible == true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
 
     public void ToggleVisible()
     {

@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace EasyNotebook.Services;
@@ -15,6 +18,20 @@ public sealed class NoteStore
     public event EventHandler<NoteChangedEventArgs>? NoteChanged;
 
     public DateTime LastSavedTime { get; private set; } = DateTime.MinValue;
+
+    /// <summary>
+    /// 统一换行：WinUI 的 TextBox.Text 用 "\r" 作换行，而外部编辑器习惯 "\r\n"。
+    /// 落盘前转成 "\r\n"，读回时转成 "\r"，两边都不会把整篇挤成一行。
+    /// </summary>
+    public static string ToCrLf(string? text)
+        => (text ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
+
+    public static string ToCr(string? text)
+        => (text ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r");
+
+    /// <summary>兼容 CR、LF、CRLF 三种换行的按行拆分。</summary>
+    public static string[] SplitLines(string? text)
+        => (text ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
 
     public NoteStore(string rootFolder)
     {
@@ -41,7 +58,7 @@ public sealed class NoteStore
                     LastSavedTime = File.GetLastWriteTime(path);
                 }
                 catch { /* ignore */ }
-                return text;
+                return ToCr(text);
             }
         }
         catch { /* ignore */ }
@@ -54,7 +71,7 @@ public sealed class NoteStore
         {
             var path = TodayPath;
             var tmp = path + ".tmp";
-            File.WriteAllText(tmp, text ?? string.Empty, new UTF8Encoding(false));
+            File.WriteAllText(tmp, ToCrLf(text), new UTF8Encoding(false));
             File.Move(tmp, path, true);
             LastSavedTime = DateTime.Now;
             NoteChanged?.Invoke(this, new NoteChangedEventArgs(text ?? string.Empty, source));
@@ -64,6 +81,78 @@ public sealed class NoteStore
 
     public string TitleFor(DateTime date)
         => $"{date.Month}月{date.Day}日 · 今日";
+
+    /// <summary>历史笔记摘要，供「历史」页列出。</summary>
+    public IReadOnlyList<NoteDigest> Enumerate(DateTime? from = null, DateTime? to = null)
+    {
+        var list = new List<NoteDigest>();
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(NotesFolder, "*.md"))
+            {
+                if (!DateTime.TryParseExact(
+                        Path.GetFileNameWithoutExtension(file),
+                        "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.None,
+                        out var date))
+                {
+                    continue;
+                }
+
+                if (from.HasValue && date < from.Value.Date) continue;
+                if (to.HasValue && date > to.Value.Date) continue;
+
+                string text;
+                try { text = File.ReadAllText(file, Encoding.UTF8); }
+                catch { continue; }
+
+                list.Add(new NoteDigest(date, text));
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("notes enumerate", ex);
+        }
+
+        list.Sort((a, b) => b.Date.CompareTo(a.Date));
+        return list;
+    }
+}
+
+/// <summary>一天笔记的摘要信息。</summary>
+public sealed class NoteDigest
+{
+    public NoteDigest(DateTime date, string text)
+    {
+        Date = date;
+        Text = text;
+
+        var firstLine = NoteStore.SplitLines(text)
+            .Select(l => l.Trim())
+            .FirstOrDefault(l => l.Length > 0);
+        Preview = string.IsNullOrEmpty(firstLine) ? "（空）" : firstLine;
+
+        WordCount = text.Count(c => !char.IsWhiteSpace(c));
+    }
+
+    public DateTime Date { get; }
+    public string Text { get; }
+    public string Preview { get; }
+    public int WordCount { get; }
+
+    public string DateText => $"{Date.Year} 年 {Date.Month} 月 {Date.Day} 日";
+    public string DayText => Date.DayOfWeek switch
+    {
+        DayOfWeek.Monday => "周一",
+        DayOfWeek.Tuesday => "周二",
+        DayOfWeek.Wednesday => "周三",
+        DayOfWeek.Thursday => "周四",
+        DayOfWeek.Friday => "周五",
+        DayOfWeek.Saturday => "周六",
+        _ => "周日"
+    };
+    public string CountText => WordCount == 0 ? string.Empty : $"{WordCount} 字";
 }
 
 public sealed class NoteChangedEventArgs : EventArgs

@@ -141,7 +141,7 @@
         <Setter Property="Background" Value="{ThemeResource SettingsCardBgBrush}" />
         <Setter Property="BorderBrush" Value="{ThemeResource SettingsCardStrokeBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="{ThemeResource CardCornerRadius}" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
     </Style>
@@ -236,7 +236,7 @@
         <Setter Property="Margin" Value="0,1,0,1" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="UseSystemFocusVisuals" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
@@ -261,7 +261,8 @@
                             CornerRadius="1.5"
                             Opacity="0" />
                         <ContentPresenter
-                            Margin="16,0,8,0"
+                            Margin="16,0,12,0"
+                            HorizontalAlignment="Stretch"
                             VerticalAlignment="Center"
                             Content="{TemplateBinding Content}"
                             ContentTemplate="{TemplateBinding ContentTemplate}" />
@@ -358,5 +359,45 @@
         <Setter Property="Foreground" Value="{ThemeResource TextPrimaryBrush}" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Margin" Value="0,0,12,0" />
+    </Style>
+
+    <!-- ==================================================================
+         侧栏分组标题 / 数字徽标 / 主题选择卡片
+         ================================================================== -->
+
+    <Style x:Key="NavSection" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{ThemeResource TextTertiaryBrush}" />
+        <Setter Property="CharacterSpacing" Value="30" />
+        <Setter Property="Margin" Value="16,16,0,6" />
+    </Style>
+
+    <Style x:Key="NavBadge" TargetType="Border">
+        <Setter Property="MinWidth" Value="20" />
+        <Setter Property="Height" Value="18" />
+        <Setter Property="Padding" Value="6,0" />
+        <Setter Property="CornerRadius" Value="9" />
+        <Setter Property="Background" Value="{ThemeResource ChipBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+
+    <Style x:Key="NavBadgeText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Foreground" Value="{ThemeResource TextSecondaryBrush}" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- 主题选择卡片：可点击的圆角块 -->
+    <Style x:Key="ThemeTile" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource SettingsCardBgBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource SettingsCardStrokeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Padding" Value="10" />
     </Style>
 </ResourceDictionary>

@@ -1,21 +1,25 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using EasyNotebook.Native;
 using EasyNotebook.Services;
 using Microsoft.UI;
+using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
+using Windows.System;
 using Windows.UI;
 using Windows.UI.ViewManagement;
 
 namespace EasyNotebook.Views;
 
-/// <summary>常规主窗口：左侧导航 + Windows 11「设置」风格的卡片页。</summary>
+/// <summary>常规主窗口：左侧分组导航 + Windows 11「设置」风格的卡片页。</summary>
 public sealed partial class MainWindow : Window
 {
     private const int DefaultWidth = 1100;
@@ -23,35 +27,57 @@ public sealed partial class MainWindow : Window
 
     private const string RepoUrl = "https://github.com/8888888b/easy-notebook";
 
+    private const int PageNoteIndex = 0;
+    private const int PageTodayIndex = 1;
+    private const int PageTodoIndex = 2;
+    private const int PageHistoryIndex = 3;
+
     private readonly SettingsService _settingsService;
     private readonly AppSettings _settings;
     private readonly NoteStore _noteStore;
+    private readonly TodoStore _todoStore;
     private readonly WeatherService _weatherService;
     private readonly DailyInfoService _dailyInfo = new();
 
     private readonly DispatcherTimer _saveTimer = new();
     private readonly DispatcherTimer _weatherTimer = new();
     private readonly DispatcherTimer _dayTimer = new();
+    private readonly DispatcherTimer _glassTimer = new();
+
+    private readonly List<Border> _themeTiles = new();
+    private IReadOnlyList<NoteDigest> _history = Array.Empty<NoteDigest>();
 
     private bool _suppressTextChanged;
     private bool _suppressSettingsEvents;
     private bool _suppressNav;
+    private bool _suppressGlass;
     private bool _reallyClosing;
+    private bool _backdropOk;
+    private double _pendingGlass;
+    private string _historyFilter = string.Empty;
+    private int _page = PageNoteIndex;
     private DateTime _currentDay = DateTime.Today;
 
-    public MainWindow(SettingsService settingsService, NoteStore noteStore, WeatherService weatherService)
+    public MainWindow(
+        SettingsService settingsService,
+        NoteStore noteStore,
+        TodoStore todoStore,
+        WeatherService weatherService)
     {
         InitializeComponent();
 
         _settingsService = settingsService;
         _settings = settingsService.Current;
         _noteStore = noteStore;
+        _todoStore = todoStore;
         _weatherService = weatherService;
 
         Title = "方寸便签";
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBarDrag);
         WindowHelper.ApplyRoundCorners(this, true);
+
+        _themeTiles.AddRange(new[] { TileSystem, TileLight, TileDark, TileLiquid });
 
         _saveTimer.Interval = TimeSpan.FromMilliseconds(600);
         _saveTimer.Tick += (_, _) => FlushNote();
@@ -62,14 +88,31 @@ public sealed partial class MainWindow : Window
         _dayTimer.Interval = TimeSpan.FromSeconds(30);
         _dayTimer.Tick += (_, _) => OnTick();
 
+        _glassTimer.Interval = TimeSpan.FromMilliseconds(420);
+        _glassTimer.Tick += (_, _) =>
+        {
+            _glassTimer.Stop();
+            PersistGlass();
+        };
+
+        // 滑块范围在代码里设定：XAML 里同时写 Minimum/Maximum 会触发 LoadComponent 异常
+        GlassSlider.Minimum = 55;
+        GlassSlider.Maximum = 100;
+        GlassSlider.StepFrequency = 1;
+        GlassSlider.ValueChanged += OnGlassChanged;
+
         WireEvents();
+        ApplyBackdrop();
         ApplyTheme();
         RefreshSettingsControls();
         PlaceWindow();
         LoadNote();
+        RenderTodos();
+        LoadHistory();
         RefreshInfo();
         RefreshWeatherStatus();
-        GoToPage(0);
+        UpdateThemeTiles();
+        GoToPage(PageNoteIndex);
 
         AppWindow.Closing += OnAppWindowClosing;
         Closed += OnClosed;
@@ -99,7 +142,6 @@ public sealed partial class MainWindow : Window
         BandSwitch.Toggled += (_, _) => SaveWindowModes();
         BandSideCombo.SelectionChanged += OnBandSideChanged;
         ZodiacCombo.SelectionChanged += OnZodiacChanged;
-        ThemeCombo.SelectionChanged += OnThemeChanged;
         _noteStore.NoteChanged += OnExternalNoteChanged;
         _weatherService.Updated += OnWeatherUpdated;
     }
@@ -129,14 +171,40 @@ public sealed partial class MainWindow : Window
         // XAML 加载过程中会先触发一次导航事件，此时页面元素可能还没创建
         if (PageNote is null) return;
 
-        PageNote.Visibility = page == 0 ? Visibility.Visible : Visibility.Collapsed;
-        PageWeather.Visibility = page == 1 ? Visibility.Visible : Visibility.Collapsed;
-        PageAppearance.Visibility = page == 2 ? Visibility.Visible : Visibility.Collapsed;
-        PageStartup.Visibility = page == 3 ? Visibility.Visible : Visibility.Collapsed;
-        PageAbout.Visibility = page == 4 ? Visibility.Visible : Visibility.Collapsed;
+        _page = page;
 
-        if (page == 1) _ = RefreshWeatherAsync(false);
-        if (page == 0) NoteBox.Focus(FocusState.Programmatic);
+        PageNote.Visibility = page == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PageToday.Visibility = page == 1 ? Visibility.Visible : Visibility.Collapsed;
+        PageTodo.Visibility = page == 2 ? Visibility.Visible : Visibility.Collapsed;
+        PageHistory.Visibility = page == 3 ? Visibility.Visible : Visibility.Collapsed;
+        PageWeather.Visibility = page == 4 ? Visibility.Visible : Visibility.Collapsed;
+        PageAppearance.Visibility = page == 5 ? Visibility.Visible : Visibility.Collapsed;
+        PageTheme.Visibility = page == 6 ? Visibility.Visible : Visibility.Collapsed;
+        PageStartup.Visibility = page == 7 ? Visibility.Visible : Visibility.Collapsed;
+        PageAbout.Visibility = page == 8 ? Visibility.Visible : Visibility.Collapsed;
+
+        switch (page)
+        {
+            case PageNoteIndex:
+                NoteBox.Focus(FocusState.Programmatic);
+                break;
+            case PageTodayIndex:
+                RefreshInfo();
+                break;
+            case PageTodoIndex:
+                RenderTodos();
+                TodoInput.Focus(FocusState.Programmatic);
+                break;
+            case PageHistoryIndex:
+                LoadHistory();
+                break;
+            case 4:
+                _ = RefreshWeatherAsync(false);
+                break;
+            case 6:
+                UpdateThemeTiles();
+                break;
+        }
     }
 
     /// <summary>供外部（托盘、热键）切到指定页，0 = 便签。</summary>
@@ -145,10 +213,14 @@ public sealed partial class MainWindow : Window
         _suppressNav = true;
         (page switch
         {
-            1 => NavWeather,
-            2 => NavAppearance,
-            3 => NavStartup,
-            4 => NavAbout,
+            1 => NavToday,
+            2 => NavTodo,
+            3 => NavHistory,
+            4 => NavWeather,
+            5 => NavAppearance,
+            6 => NavTheme,
+            7 => NavStartup,
+            8 => NavAbout,
             _ => NavNote
         }).IsChecked = true;
         _suppressNav = false;
@@ -184,6 +256,7 @@ public sealed partial class MainWindow : Window
             _suppressTextChanged = false;
             UpdateWordCount();
             UpdateSaveStatus();
+            if (_page == PageHistoryIndex) LoadHistory();
         });
     }
 
@@ -207,6 +280,156 @@ public sealed partial class MainWindow : Window
             : $"已保存 · {_noteStore.LastSavedTime:HH:mm}";
     }
 
+    // ---------------- 待办 ----------------
+
+    private void RenderTodos()
+    {
+        var items = _todoStore.Today.ToList();
+        TodoList.ItemsSource = items;
+
+        TodoEmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        TodoSummaryText.Text = items.Count == 0
+            ? "0 项"
+            : $"{_todoStore.Remaining} 项未完成 · 共 {items.Count} 项";
+
+        UpdateTodoBadge();
+        RefreshTodayTodo();
+    }
+
+    private void UpdateTodoBadge()
+    {
+        var remaining = _todoStore.Remaining;
+        TodoBadge.Visibility = remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
+        TodoBadgeText.Text = remaining.ToString();
+    }
+
+    private void RefreshTodayTodo()
+    {
+        if (TodayTodoText is null) return;
+
+        TodayTodoText.Text = _todoStore.Total == 0
+            ? "今天还没有待办，写一件小事开始。"
+            : _todoStore.Remaining == 0
+                ? $"全部完成，共 {_todoStore.Total} 项。"
+                : $"{_todoStore.Remaining} 项未完成，共 {_todoStore.Total} 项。";
+    }
+
+    private void OnAddTodo(object sender, RoutedEventArgs e) => AddTodoFromInput();
+
+    private void OnTodoInputKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter) return;
+        e.Handled = true;
+        AddTodoFromInput();
+    }
+
+    private void AddTodoFromInput()
+    {
+        if (_todoStore.Add(TodoInput.Text) == null) return;
+        TodoInput.Text = string.Empty;
+        RenderTodos();
+    }
+
+    private void OnTodoChecked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { DataContext: TodoItem item } box) return;
+
+        // 列表重建时也会触发一次，此时控件状态与模型一致，直接忽略
+        if (box.IsChecked == item.Done) return;
+
+        _todoStore.Toggle(item.Id);
+        RenderTodos();
+    }
+
+    private void OnRemoveTodo(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: TodoItem item }) return;
+        _todoStore.Remove(item.Id);
+        RenderTodos();
+    }
+
+    private void OnClearDoneTodo(object sender, RoutedEventArgs e)
+    {
+        _todoStore.ClearDone();
+        RenderTodos();
+    }
+
+    private void OnGoTodo(object sender, RoutedEventArgs e) => GoToPage(PageTodoIndex);
+
+    // ---------------- 历史 ----------------
+
+    private void LoadHistory()
+    {
+        _history = _noteStore.Enumerate();
+
+        var withContent = _history.Count(n => n.WordCount > 0);
+        var words = _history.Sum(n => n.WordCount);
+        HistoryCountText.Text = _history.Count == 0
+            ? "还没有历史笔记。"
+            : withContent == 0
+                ? $"共 {_history.Count} 天记录，都还是空的。"
+                : $"共 {_history.Count} 天记录，其中 {withContent} 天写过，合计 {words:N0} 字。";
+
+        ApplyHistoryFilter();
+    }
+
+    private void ApplyHistoryFilter()
+    {
+        var filter = _historyFilter;
+        var list = string.IsNullOrEmpty(filter)
+            ? _history.ToList()
+            : _history
+                .Where(n => n.Text.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                            || n.Preview.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                            || n.Date.ToString("yyyy-MM-dd").Contains(filter))
+                .ToList();
+
+        var previous = (HistoryList.SelectedItem as NoteDigest)?.Date;
+        HistoryList.ItemsSource = list;
+        HistoryEmptyText.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (list.Count == 0)
+        {
+            HistoryTitleText.Text = string.IsNullOrEmpty(filter) ? "还没有笔记" : "没有匹配的笔记";
+            HistoryMetaText.Text = string.IsNullOrEmpty(filter)
+                ? "在便签页写下第一行字，第二天就能在这里翻到。"
+                : $"换个关键词试试，当前搜索「{filter}」。";
+            HistoryPreviewText.Text = string.Empty;
+            return;
+        }
+
+        var index = previous.HasValue ? list.FindIndex(n => n.Date == previous.Value) : -1;
+        HistoryList.SelectedIndex = index >= 0 ? index : 0;
+    }
+
+    private void OnHistorySelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (HistoryList.SelectedItem is not NoteDigest digest) return;
+
+        HistoryTitleText.Text = $"{digest.Date.Month} 月 {digest.Date.Day} 日";
+        HistoryMetaText.Text = string.IsNullOrEmpty(digest.CountText)
+            ? $"{digest.Date.Year} 年 · {digest.DayText}"
+            : $"{digest.Date.Year} 年 · {digest.DayText} · {digest.CountText}";
+        HistoryPreviewText.Text = string.IsNullOrWhiteSpace(digest.Text)
+            ? "（这一天没有写东西）"
+            : digest.Text;
+    }
+
+    private void OnSearchTextChanged(object sender, TextChangedEventArgs e)
+    {
+        _historyFilter = (NavSearchBox.Text ?? string.Empty).Trim();
+        if (_page == PageHistoryIndex) ApplyHistoryFilter();
+    }
+
+    private void OnSearchKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter) return;
+        e.Handled = true;
+        GoToPage(PageHistoryIndex);
+        ApplyHistoryFilter();
+    }
+
     // ---------------- 今日信息 ----------------
 
     private void OnTick()
@@ -215,6 +438,9 @@ public sealed partial class MainWindow : Window
         {
             _currentDay = DateTime.Today;
             LoadNote();
+            _todoStore.Reload();
+            RenderTodos();
+            LoadHistory();
             _ = RefreshWeatherAsync(true);
         }
     }
@@ -242,8 +468,12 @@ public sealed partial class MainWindow : Window
     {
         var now = DateTime.Now;
         var info = _dailyInfo.Build(now, CurrentZodiac(), _weatherService.Current);
-        var weather = info.Weather;
         var snapshot = _weatherService.Current;
+
+        TitleDateText.Text = $"{now:M月d日} {WeekText(now)}";
+        TodayDateText.Text = $"{now:M月d日} {WeekText(now)}";
+        TodayLunarText.Text = info.Almanac.Lunar.FullText;
+        LunarText.Text = info.Almanac.Lunar.FullText;
 
         if (snapshot == null)
         {
@@ -259,6 +489,10 @@ public sealed partial class MainWindow : Window
             TitleCityText.Text = string.Empty;
             TitleWeatherIcon.Text = string.Empty;
             TitleWeatherText.Text = "待联网";
+
+            TodayWeatherIcon.Text = "⏳";
+            TodayTempText.Text = "—°";
+            TodayWeatherMeta.Text = "待联网";
         }
         else
         {
@@ -280,17 +514,19 @@ public sealed partial class MainWindow : Window
             TitleCityText.Text = snapshot.City;
             TitleWeatherIcon.Text = snapshot.Symbol;
             TitleWeatherText.Text = $"{snapshot.Temperature:0}° {snapshot.Condition}";
+
+            TodayWeatherIcon.Text = snapshot.Symbol;
+            TodayTempText.Text = $"{snapshot.Temperature:0}°";
+            TodayWeatherMeta.Text = $"{snapshot.Condition} · {snapshot.City}";
         }
 
-        LunarText.Text = $"{now:M月d日} {WeekText(now)} · {info.Almanac.Lunar.FullText}";
+        TodayZodiacSymbol.Text = info.Horoscope.Symbol;
+        TodayZodiacName.Text = info.Horoscope.Zodiac;
+        TodayZodiacStars.Text = info.Horoscope.StarText;
+        TodayZodiacComment.Text = info.Horoscope.Comment;
 
-        ZodiacSymbol.Text = info.Horoscope.Symbol;
-        ZodiacName.Text = info.Horoscope.Zodiac;
-        ZodiacStars.Text = info.Horoscope.StarText;
-        ZodiacComment.Text = info.Horoscope.Comment;
-
-        YiText.Text = info.Almanac.YiLine;
-        JiText.Text = info.Almanac.JiLine;
+        TodayYiText.Text = info.Almanac.YiLine;
+        TodayJiText.Text = info.Almanac.JiLine;
 
         var showZodiac = _settings.ShowHoroscope;
         var showAlmanac = _settings.ShowAlmanac;
@@ -298,12 +534,14 @@ public sealed partial class MainWindow : Window
         HumidityRow.Visibility = _settings.ShowHumidity ? Visibility.Visible : Visibility.Collapsed;
         ApparentRow.Visibility = _settings.ShowHumidity ? Visibility.Visible : Visibility.Collapsed;
 
-        ZodiacRow.Visibility = showZodiac ? Visibility.Visible : Visibility.Collapsed;
-        AlmanacRow.Visibility = showAlmanac ? Visibility.Visible : Visibility.Collapsed;
-        InfoTopDivider.Visibility = showZodiac || showAlmanac ? Visibility.Visible : Visibility.Collapsed;
-        InfoMidDivider.Visibility = showZodiac && showAlmanac ? Visibility.Visible : Visibility.Collapsed;
+        TodayZodiacHeader.Visibility = showZodiac ? Visibility.Visible : Visibility.Collapsed;
+        TodayZodiacCard.Visibility = showZodiac ? Visibility.Visible : Visibility.Collapsed;
+        TodayAlmanacHeader.Visibility = showAlmanac ? Visibility.Visible : Visibility.Collapsed;
+        TodayAlmanacCard.Visibility = showAlmanac ? Visibility.Visible : Visibility.Collapsed;
 
         TitleWeather.Visibility = _settings.ShowWeather ? Visibility.Visible : Visibility.Collapsed;
+
+        RefreshTodayTodo();
     }
 
     private void RefreshWeatherStatus()
@@ -378,14 +616,6 @@ public sealed partial class MainWindow : Window
         ZodiacCombo.SelectedItem = _settings.Zodiac;
         if (ZodiacCombo.SelectedIndex < 0) ZodiacCombo.SelectedItem = SettingsService.AutoZodiac;
 
-        if (ThemeCombo.Items.Count == 0)
-        {
-            ThemeCombo.Items.Add("跟随系统");
-            ThemeCombo.Items.Add("浅色");
-            ThemeCombo.Items.Add("深色");
-        }
-        ThemeCombo.SelectedIndex = _settings.Theme switch { "light" => 1, "dark" => 2, _ => 0 };
-
         if (BandSideCombo.Items.Count == 0)
         {
             BandSideCombo.Items.Add("任务栏左侧");
@@ -399,6 +629,11 @@ public sealed partial class MainWindow : Window
             : $"当前使用：{_settings.WeatherCity}";
 
         AboutText.Text = _noteStore.NotesFolder;
+
+        _suppressGlass = true;
+        GlassSlider.Value = Math.Round(Math.Clamp(_settings.GlassOpacity, 0.55, 1.0) * 100);
+        _suppressGlass = false;
+
         _suppressSettingsEvents = false;
     }
 
@@ -450,22 +685,284 @@ public sealed partial class MainWindow : Window
         App.Current.ApplySettingsToWindows();
     }
 
-    private void OnThemeChanged(object sender, SelectionChangedEventArgs e)
+    // ---------------- 主题 ----------------
+
+    private void OnThemeTileTapped(object sender, TappedRoutedEventArgs e)
     {
-        if (_suppressSettingsEvents) return;
-        var value = ThemeCombo.SelectedIndex switch { 1 => "light", 2 => "dark", _ => "system" };
-        if (value == _settings.Theme) return;
+        if (sender is not Border { Tag: string value } || value == _settings.Theme) return;
 
         FlushNote();
+        PersistGlass();
         _settingsService.Update(s => s.Theme = value);
         App.Current.Restart();
     }
+
+    private void UpdateThemeTiles()
+    {
+        var accent = Root.Resources.TryGetValue("AccentBrush", out var brush) && brush is Brush b
+            ? b
+            : new SolidColorBrush(Color.FromArgb(0xFF, 0x4A, 0x56, 0xD6));
+
+        foreach (var tile in _themeTiles)
+        {
+            var selected = (tile.Tag as string) == _settings.Theme;
+            if (selected)
+            {
+                tile.BorderBrush = accent;
+                tile.BorderThickness = new Thickness(2);
+            }
+            else
+            {
+                tile.ClearValue(Border.BorderBrushProperty);
+                tile.ClearValue(Border.BorderThicknessProperty);
+            }
+        }
+    }
+
+    private void OnGlassChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_suppressGlass || GlassValueText is null) return;
+
+        var value = Math.Clamp(e.NewValue / 100.0, 0.55, 1.0);
+        _pendingGlass = value;
+
+        _suppressGlass = true;
+        GlassValueText.Text = $"{value * 100:0}%";
+        _suppressGlass = false;
+
+        ApplyPageBackdrop(value);
+
+        // 拖动过程中不写盘，停手后统一保存
+        _glassTimer.Stop();
+        _glassTimer.Start();
+    }
+
+    private void PersistGlass()
+    {
+        if (Math.Abs(_settings.GlassOpacity - _pendingGlass) < 0.001) return;
+        if (_pendingGlass <= 0) return;
+
+        _suppressGlass = true;
+        _settingsService.Update(s => s.GlassOpacity = _pendingGlass);
+        _suppressGlass = false;
+    }
+
+    public void ApplyTheme()
+    {
+        var dark = IsDarkNow();
+        Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
+
+        // 用系统强调色画导航指示条与开关，和「设置」应用一致；
+        // 液态玻璃固定用 iOS 蓝，因为它整套配色是照着那套语言调的
+        try
+        {
+            var accent = _settings.Theme == "liquid"
+                ? Color.FromArgb(255, 10, 132, 255)
+                : new UISettings().GetColorValue(UIColorType.Accent);
+            var brush = new SolidColorBrush(accent);
+            Root.Resources["AccentBrush"] = brush;
+            Application.Current.Resources["AccentBrush"] = brush;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("accent color", ex);
+        }
+
+        // 便签编辑区去掉输入框的描边与聚焦下划线，让它像一张纸。
+        // 注意：聚焦态是模板 Storyboard 直接改 BorderElement 的 BorderThickness/BorderBrush，
+        // 用的是 TextControlBorderThemeThicknessFocused 与 TextControlBorderBrushFocused
+        // （后者在主题字典里已 StaticResource 成蓝色渐变，只覆盖 ElevationBrush 无效）。
+        var noLine = new SolidColorBrush(Colors.Transparent);
+        var noThickness = new Thickness(0);
+        foreach (var box in new[] { NoteBox, TodoInput })
+        {
+            box.Resources["TextControlElevationBorderBrush"] = noLine;
+            box.Resources["TextControlElevationBorderFocusedBrush"] = noLine;
+            box.Resources["TextControlBorderBrush"] = noLine;
+            box.Resources["TextControlBorderBrushPointerOver"] = noLine;
+            box.Resources["TextControlBorderBrushFocused"] = noLine;
+            box.Resources["TextControlBorderThemeThickness"] = noThickness;
+            box.Resources["TextControlBorderThemeThicknessFocused"] = noThickness;
+            box.Resources["TextControlBackground"] = noLine;
+            box.Resources["TextControlBackgroundPointerOver"] = noLine;
+            box.Resources["TextControlBackgroundFocused"] = noLine;
+        }
+
+        ApplyPageBackdrop(Math.Clamp(_settings.GlassOpacity, 0.55, 1.0));
+
+        try
+        {
+            var bar = AppWindow.TitleBar;
+            bar.ButtonBackgroundColor = Colors.Transparent;
+            bar.ButtonInactiveBackgroundColor = Colors.Transparent;
+            if (dark)
+            {
+                bar.ButtonForegroundColor = Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF);
+                bar.ButtonHoverBackgroundColor = Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF);
+                bar.ButtonPressedBackgroundColor = Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF);
+                bar.ButtonHoverForegroundColor = Colors.White;
+            }
+            else
+            {
+                bar.ButtonForegroundColor = Color.FromArgb(0xFF, 0x00, 0x00, 0x00);
+                bar.ButtonHoverBackgroundColor = Color.FromArgb(0x14, 0x00, 0x00, 0x00);
+                bar.ButtonPressedBackgroundColor = Color.FromArgb(0x24, 0x00, 0x00, 0x00);
+                bar.ButtonHoverForegroundColor = Colors.Black;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("titlebar colors", ex);
+        }
+
+        UpdateThemeTiles();
+    }
+
+    /// <summary>
+    /// 窗口毛玻璃：Win11 22H2+ 用 Acrylic 实时模糊；不支持时退回不透明背景。
+    /// </summary>
+    private void ApplyBackdrop()
+    {
+        try
+        {
+            if (DesktopAcrylicController.IsSupported())
+            {
+                SystemBackdrop = new DesktopAcrylicBackdrop();
+                _backdropOk = true;
+            }
+            else
+            {
+                SystemBackdrop = null;
+                _backdropOk = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("backdrop", ex);
+            _backdropOk = false;
+            SystemBackdrop = null;
+        }
+    }
+
+    private void ApplyPageBackdrop(double opacity)
+    {
+        var dark = IsDarkNow();
+        var liquid = _settings.Theme == "liquid";
+        var alpha = _backdropOk ? (byte)Math.Round(255 * opacity) : (byte)255;
+
+        if (liquid)
+        {
+            // 液态玻璃：底色是一层极淡的蓝紫渐变，透过 Acrylic 看会更像玻璃而不是白纸
+            var brush = new LinearGradientBrush
+            {
+                StartPoint = new Windows.Foundation.Point(0, 0),
+                EndPoint = new Windows.Foundation.Point(1, 1)
+            };
+
+            if (dark)
+            {
+                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(alpha, 18, 20, 28), Offset = 0 });
+                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(alpha, 24, 22, 34), Offset = 0.55 });
+                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(alpha, 16, 22, 30), Offset = 1 });
+            }
+            else
+            {
+                // 液态玻璃：极淡的蓝紫渐层，透过 Acrylic 才像玻璃而不是白纸
+                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(alpha, 226, 238, 255), Offset = 0 });
+                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(alpha, 236, 231, 255), Offset = 0.52 });
+                brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(alpha, 248, 240, 255), Offset = 1 });
+            }
+
+            Root.Background = brush;
+        }
+        else
+        {
+            Color tint = dark
+                ? Color.FromArgb(255, 28, 29, 34)
+                : Color.FromArgb(255, 250, 250, 252);
+
+            Root.Background = new SolidColorBrush(Color.FromArgb(alpha, tint.R, tint.G, tint.B));
+        }
+
+        GlassSheen.Opacity = liquid ? 1 : 0;
+
+        _suppressGlass = true;
+        GlassValueText.Text = $"{opacity * 100:0}%";
+        GlassSlider.IsEnabled = _backdropOk;
+        _suppressGlass = false;
+
+        GlassHintText.Text = _backdropOk
+            ? "越往上拖，背景越透，窗户后的内容越清楚。"
+            : "当前系统不支持毛玻璃，滑块暂不可用。";
+
+        BackdropStatusText.Text = _backdropOk
+            ? liquid
+                ? "已启用 Acrylic 实时模糊：身后的窗口与壁纸会被虚化后透出来。"
+                : "已启用系统毛玻璃；浅色下是接近纯白的半透明，深色下偏灰。"
+            : "当前系统或远程会话不支持毛玻璃，背景会保持不透明。";
+    }
+
+    private bool IsDarkNow()
+    {
+        if (_settings.Theme == "dark") return true;
+        if (_settings.Theme is "light" or "liquid") return false;
+        return Application.Current.RequestedTheme == ApplicationTheme.Dark;
+    }
+
+    // ---------------- 显示 / 关闭 ----------------
+
+    public void ShowMain()
+    {
+        AppWindowRef.Show();
+        Activate();
+        WindowHelper.BringToFront(this);
+        _ = RefreshWeatherAsync(false);
+        RefreshInfo();
+    }
+
+    private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        if (_reallyClosing) return;
+
+        // 关闭按钮收进托盘，程序继续在后台更新天气、保存笔记
+        args.Cancel = true;
+        FlushNote();
+        PersistGlass();
+        AppWindowRef.Hide();
+    }
+
+    public void CloseForReal()
+    {
+        _reallyClosing = true;
+        Close();
+    }
+
+    private void OnClosed(object sender, WindowEventArgs args)
+    {
+        _saveTimer.Stop();
+        _weatherTimer.Stop();
+        _dayTimer.Stop();
+        _glassTimer.Stop();
+        _noteStore.NoteChanged -= OnExternalNoteChanged;
+        _weatherService.Updated -= OnWeatherUpdated;
+        AppWindow.Closing -= OnAppWindowClosing;
+    }
+
+    public void SyncFromSettings()
+    {
+        RefreshSettingsControls();
+        ApplyTheme();
+        RefreshInfo();
+        RenderTodos();
+    }
+
+    // ---------------- 按钮 ----------------
 
     private async void OnApplyCity(object sender, RoutedEventArgs e) => await ApplyCityAsync();
 
     private void OnCityBoxKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (e.Key != Windows.System.VirtualKey.Enter) return;
+        if (e.Key != VirtualKey.Enter) return;
         e.Handled = true;
         _ = ApplyCityAsync();
     }
@@ -568,110 +1065,15 @@ public sealed partial class MainWindow : Window
         App.Current.ApplySettingsToWindows();
     }
 
-    private void OnOpenQuickNote(object sender, RoutedEventArgs e) => App.Current.ShowQuickNote();
+    private void OnToggleWidget(object sender, RoutedEventArgs e) => App.Current.ToggleDesktopWidget();
 
-    // ---------------- 主题 ----------------
-
-    public void ApplyTheme()
+    private void OnToggleBand(object sender, RoutedEventArgs e)
     {
-        var dark = IsDarkNow();
-        Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
-
-        // 用系统强调色画导航指示条与开关，和「设置」应用一致
-        try
-        {
-            var accent = new UISettings().GetColorValue(UIColorType.Accent);
-            var brush = new SolidColorBrush(accent);
-            Root.Resources["AccentBrush"] = brush;
-            Application.Current.Resources["AccentBrush"] = brush;
-        }
-        catch (Exception ex)
-        {
-            Log.Error("accent color", ex);
-        }
-
-        // 便签编辑区去掉输入框的描边与聚焦下划线，让它像一张纸
-        var noLine = new SolidColorBrush(Colors.Transparent);
-        NoteBox.Resources["TextControlElevationBorderBrush"] = noLine;
-        NoteBox.Resources["TextControlElevationBorderFocusedBrush"] = noLine;
-        NoteBox.Resources["TextControlBackground"] = noLine;
-        NoteBox.Resources["TextControlBackgroundPointerOver"] = noLine;
-        NoteBox.Resources["TextControlBackgroundFocused"] = noLine;
-
-        try
-        {
-            var bar = AppWindow.TitleBar;
-            bar.ButtonBackgroundColor = Colors.Transparent;
-            bar.ButtonInactiveBackgroundColor = Colors.Transparent;
-            if (dark)
-            {
-                bar.ButtonForegroundColor = Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF);
-                bar.ButtonHoverBackgroundColor = Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF);
-                bar.ButtonPressedBackgroundColor = Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF);
-                bar.ButtonHoverForegroundColor = Colors.White;
-            }
-            else
-            {
-                bar.ButtonForegroundColor = Color.FromArgb(0xFF, 0x00, 0x00, 0x00);
-                bar.ButtonHoverBackgroundColor = Color.FromArgb(0x14, 0x00, 0x00, 0x00);
-                bar.ButtonPressedBackgroundColor = Color.FromArgb(0x24, 0x00, 0x00, 0x00);
-                bar.ButtonHoverForegroundColor = Colors.Black;
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.Error("titlebar colors", ex);
-        }
-    }
-
-    private bool IsDarkNow()
-    {
-        if (_settings.Theme == "dark") return true;
-        if (_settings.Theme == "light") return false;
-        return Application.Current.RequestedTheme == ApplicationTheme.Dark;
-    }
-
-    // ---------------- 显示 / 关闭 ----------------
-
-    public void ShowMain()
-    {
-        AppWindowRef.Show();
-        Activate();
-        WindowHelper.BringToFront(this);
-        _ = RefreshWeatherAsync(false);
-        RefreshInfo();
-    }
-
-    private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
-    {
-        if (_reallyClosing) return;
-
-        // 关闭按钮收进托盘，程序继续在后台更新天气、保存笔记
-        args.Cancel = true;
-        FlushNote();
-        AppWindowRef.Hide();
-    }
-
-    public void CloseForReal()
-    {
-        _reallyClosing = true;
-        Close();
-    }
-
-    private void OnClosed(object sender, WindowEventArgs args)
-    {
-        _saveTimer.Stop();
-        _weatherTimer.Stop();
-        _dayTimer.Stop();
-        _noteStore.NoteChanged -= OnExternalNoteChanged;
-        _weatherService.Updated -= OnWeatherUpdated;
-        AppWindow.Closing -= OnAppWindowClosing;
-    }
-
-    public void SyncFromSettings()
-    {
+        var next = !_settings.ShowTaskbarBand;
+        _settingsService.Update(s => s.ShowTaskbarBand = next);
         RefreshSettingsControls();
-        ApplyTheme();
-        RefreshInfo();
+        App.Current.ApplySettingsToWindows();
     }
+
+    private void OnOpenQuickNote(object sender, RoutedEventArgs e) => App.Current.ShowQuickNote();
 }

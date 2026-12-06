@@ -157,6 +157,23 @@ public class U
         return new int[] { r.L, r.T, r.R - r.L, r.B - r.T };
     }
 
+    /// <summary>按客户区比例点击：fx/fy 直接对应截图里的像素比例，不受窗口边框影响。</summary>
+    public static void ClickClient(double fx, double fy)
+    {
+        SetWindowPos(MainWindow, new IntPtr(-1), 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010);
+        SetForegroundWindow(MainWindow);
+        System.Threading.Thread.Sleep(150);
+        int[] c = ClientArr();
+        int x = c[0] + (int)(c[2] * fx);
+        int y = c[1] + (int)(c[3] * fy);
+        SetCursorPos(x, y);
+        System.Threading.Thread.Sleep(120);
+        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(60);
+        mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(150);
+    }
+
     /// <summary>客户区在屏幕上的矩形：不含 DWM 边框与阴影，正好是窗口可见内容。</summary>
     public static int[] ClientArr()
     {
@@ -219,6 +236,10 @@ foreach ($step in ($Steps -split ';')) {
         "click" {
             $xy = $arg.Split(',')
             [U]::ClickRel([double]$xy[0], [double]$xy[1])
+        }
+        "cclick" {
+            $xy = $arg.Split(',')
+            [U]::ClickClient([double]$xy[0], [double]$xy[1])
         }
         "absclick" {
             $xy = $arg.Split(',')

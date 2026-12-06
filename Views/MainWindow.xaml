@@ -5,9 +5,14 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:local="using:EasyNotebook.Views"
     mc:Ignorable="d">
 
     <Grid x:Name="Root" Background="{ThemeResource SettingsPageBgBrush}">
+        <Grid.Resources>
+            <local:DoneToOpacityConverter x:Key="DoneToOpacity" />
+        </Grid.Resources>
+
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -21,6 +26,7 @@
             Background="Transparent"
             ColumnSpacing="10">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -42,9 +48,17 @@
                 Foreground="{ThemeResource TextSecondaryBrush}"
                 Text="方寸便签" />
 
+            <TextBlock
+                x:Name="TitleDateText"
+                Grid.Column="2"
+                VerticalAlignment="Center"
+                FontFamily="{StaticResource UiFont}"
+                FontSize="12"
+                Foreground="{ThemeResource TextTertiaryBrush}" />
+
             <StackPanel
                 x:Name="TitleWeather"
-                Grid.Column="3"
+                Grid.Column="4"
                 VerticalAlignment="Center"
                 Orientation="Horizontal"
                 Spacing="6">
@@ -68,7 +82,7 @@
 
             <Button
                 x:Name="RefreshWeatherButton"
-                Grid.Column="4"
+                Grid.Column="5"
                 Style="{StaticResource GlyphButton}"
                 Content="&#xE72C;"
                 FontSize="11"
@@ -77,71 +91,208 @@
 
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="248" />
+                <ColumnDefinition Width="272" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
             <!-- ============ 左侧导航 ============ -->
-            <StackPanel
-                Grid.Column="0"
-                Padding="6,2,6,12"
-                Spacing="2">
+            <Grid Grid.Column="0" Padding="8,0,8,10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-                <RadioButton
-                    x:Name="NavNote"
-                    Tag="0"
-                    Checked="OnNavChecked"
-                    Style="{StaticResource NavItem}">
-                    <StackPanel Orientation="Horizontal">
-                        <FontIcon Glyph="&#xE70F;" Style="{StaticResource NavItemIcon}" />
-                        <TextBlock Style="{StaticResource NavItemText}" Text="便签" />
-                    </StackPanel>
-                </RadioButton>
+                <!-- 搜索 -->
+                <TextBox
+                    x:Name="NavSearchBox"
+                    Margin="8,2,8,8"
+                    Padding="10,7"
+                    FontFamily="{StaticResource UiFont}"
+                    FontSize="13"
+                    PlaceholderText="搜索笔记…"
+                    KeyDown="OnSearchKeyDown"
+                    TextChanged="OnSearchTextChanged" />
 
-                <RadioButton
-                    x:Name="NavWeather"
-                    Tag="1"
-                    Checked="OnNavChecked"
-                    Style="{StaticResource NavItem}">
-                    <StackPanel Orientation="Horizontal">
-                        <FontIcon Glyph="&#xE753;" Style="{StaticResource NavItemIcon}" />
-                        <TextBlock Style="{StaticResource NavItemText}" Text="天气" />
-                    </StackPanel>
-                </RadioButton>
+                <!-- 导航 -->
+                <ScrollViewer
+                    Grid.Row="1"
+                    VerticalScrollBarVisibility="Auto"
+                    VerticalScrollMode="Auto">
+                    <StackPanel Padding="0,0,0,6">
+                        <TextBlock
+                            Margin="16,2,0,6"
+                            Style="{StaticResource NavSection}"
+                            Text="常用" />
 
-                <RadioButton
-                    x:Name="NavAppearance"
-                    Tag="2"
-                    Checked="OnNavChecked"
-                    Style="{StaticResource NavItem}">
-                    <StackPanel Orientation="Horizontal">
-                        <FontIcon Glyph="&#xE790;" Style="{StaticResource NavItemIcon}" />
-                        <TextBlock Style="{StaticResource NavItemText}" Text="显示与外观" />
-                    </StackPanel>
-                </RadioButton>
+                        <RadioButton
+                            x:Name="NavNote"
+                            Tag="0"
+                            Checked="OnNavChecked"
+                            Style="{StaticResource NavItem}">
+                            <StackPanel Orientation="Horizontal">
+                                <FontIcon Glyph="&#xE70F;" Style="{StaticResource NavItemIcon}" />
+                                <TextBlock Style="{StaticResource NavItemText}" Text="便签" />
+                            </StackPanel>
+                        </RadioButton>
 
-                <RadioButton
-                    x:Name="NavStartup"
-                    Tag="3"
-                    Checked="OnNavChecked"
-                    Style="{StaticResource NavItem}">
-                    <StackPanel Orientation="Horizontal">
-                        <FontIcon Glyph="&#xE7E8;" Style="{StaticResource NavItemIcon}" />
-                        <TextBlock Style="{StaticResource NavItemText}" Text="启动与位置" />
-                    </StackPanel>
-                </RadioButton>
+                        <RadioButton
+                            x:Name="NavToday"
+                            Tag="1"
+                            Checked="OnNavChecked"
+                            Style="{StaticResource NavItem}">
+                            <StackPanel Orientation="Horizontal">
+                                <FontIcon Glyph="&#xE787;" Style="{StaticResource NavItemIcon}" />
+                                <TextBlock Style="{StaticResource NavItemText}" Text="今日" />
+                            </StackPanel>
+                        </RadioButton>
 
-                <RadioButton
-                    x:Name="NavAbout"
-                    Tag="4"
-                    Checked="OnNavChecked"
-                    Style="{StaticResource NavItem}">
-                    <StackPanel Orientation="Horizontal">
-                        <FontIcon Glyph="&#xE946;" Style="{StaticResource NavItemIcon}" />
-                        <TextBlock Style="{StaticResource NavItemText}" Text="关于" />
+                        <RadioButton
+                            x:Name="NavTodo"
+                            Tag="2"
+                            Checked="OnNavChecked"
+                            Style="{StaticResource NavItem}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal">
+                                    <FontIcon Glyph="&#xE73A;" Style="{StaticResource NavItemIcon}" />
+                                    <TextBlock Style="{StaticResource NavItemText}" Text="待办" />
+                                </StackPanel>
+                                <Border
+                                    x:Name="TodoBadge"
+                                    Grid.Column="1"
+                                    Style="{StaticResource NavBadge}"
+                                    Visibility="Collapsed">
+                                    <TextBlock x:Name="TodoBadgeText" Style="{StaticResource NavBadgeText}" />
+                                </Border>
+                            </Grid>
+                        </RadioButton>
+
+                        <RadioButton
+                            x:Name="NavHistory"
+                            Tag="3"
+                            Checked="OnNavChecked"
+                            Style="{StaticResource NavItem}">
+                            <StackPanel Orientation="Horizontal">
+                                <FontIcon Glyph="&#xE81C;" Style="{StaticResource NavItemIcon}" />
+                                <TextBlock Style="{StaticResource NavItemText}" Text="历史" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <TextBlock
+                            Margin="16,14,0,6"
+                            Style="{StaticResource NavSection}"
+                            Text="设置" />
+
+                        <RadioButton
+                            x:Name="NavWeather"
+                            Tag="4"
+                            Checked="OnNavChecked"
+                            Style="{StaticResource NavItem}">
+                            <StackPanel Orientation="Horizontal">
+                                <FontIcon Glyph="&#xE753;" Style="{StaticResource NavItemIcon}" />
+                                <TextBlock Style="{StaticResource NavItemText}" Text="天气与位置" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton
+                            x:Name="NavAppearance"
+                            Tag="5"
+                            Checked="OnNavChecked"
+                            Style="{StaticResource NavItem}">
+                            <StackPanel Orientation="Horizontal">
+                                <FontIcon Glyph="&#xE713;" Style="{StaticResource NavItemIcon}" />
+                                <TextBlock Style="{StaticResource NavItemText}" Text="显示与外观" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton
+                            x:Name="NavTheme"
+                            Tag="6"
+                            Checked="OnNavChecked"
+                            Style="{StaticResource NavItem}">
+                            <StackPanel Orientation="Horizontal">
+                                <FontIcon Glyph="&#xE790;" Style="{StaticResource NavItemIcon}" />
+                                <TextBlock Style="{StaticResource NavItemText}" Text="主题" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton
+                            x:Name="NavStartup"
+                            Tag="7"
+                            Checked="OnNavChecked"
+                            Style="{StaticResource NavItem}">
+                            <StackPanel Orientation="Horizontal">
+                                <FontIcon Glyph="&#xE7E8;" Style="{StaticResource NavItemIcon}" />
+                                <TextBlock Style="{StaticResource NavItemText}" Text="启动与位置" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton
+                            x:Name="NavAbout"
+                            Tag="8"
+                            Checked="OnNavChecked"
+                            Style="{StaticResource NavItem}">
+                            <StackPanel Orientation="Horizontal">
+                                <FontIcon Glyph="&#xE946;" Style="{StaticResource NavItemIcon}" />
+                                <TextBlock Style="{StaticResource NavItemText}" Text="关于" />
+                            </StackPanel>
+                        </RadioButton>
                     </StackPanel>
-                </RadioButton>
-            </StackPanel>
+                </ScrollViewer>
+
+                <!-- 底部快捷区 -->
+                <StackPanel Grid.Row="2" Margin="8,4,8,0" Spacing="8">
+                    <Border Style="{StaticResource SettingDivider}" />
+
+                    <Grid ColumnSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button
+                            Grid.Column="0"
+                            Padding="0,6"
+                            HorizontalAlignment="Stretch"
+                            Style="{StaticResource SettingButton}"
+                            Click="OnOpenQuickNote"
+                            Content="速记" />
+                        <Button
+                            Grid.Column="1"
+                            Padding="0,6"
+                            HorizontalAlignment="Stretch"
+                            Style="{StaticResource SettingButton}"
+                            Click="OnToggleWidget"
+                            Content="卡片" />
+                        <Button
+                            Grid.Column="2"
+                            Padding="0,6"
+                            HorizontalAlignment="Stretch"
+                            Style="{StaticResource SettingButton}"
+                            Click="OnToggleBand"
+                            Content="小条" />
+                    </Grid>
+
+                    <Button
+                        Margin="0,0,0,2"
+                        Padding="2,2"
+                        HorizontalAlignment="Left"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Click="OnOpenRepo"
+                        ToolTipService.ToolTip="在 GitHub 上查看">
+                        <TextBlock
+                            FontFamily="{StaticResource UiFont}"
+                            FontSize="11"
+                            Foreground="{ThemeResource TextTertiaryBrush}"
+                            Text="v1.3 · 本地存储 · 开源" />
+                    </Button>
+                </StackPanel>
+            </Grid>
 
             <!-- ============ 页面容器 ============ -->
             <Grid Grid.Column="1" Padding="0,0,24,0">
@@ -168,10 +319,6 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
@@ -202,7 +349,7 @@
                             <TextBox
                                 x:Name="NoteBox"
                                 Grid.Row="1"
-                                MinHeight="96"
+                                MinHeight="120"
                                 Margin="8,0,8,8"
                                 Padding="8,6"
                                 AcceptsReturn="True"
@@ -214,83 +361,9 @@
                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
                                 TextWrapping="Wrap" />
 
-                            <Border
-                                x:Name="InfoTopDivider"
-                                Grid.Row="2"
-                                Style="{StaticResource SettingDivider}" />
+                            <Border Grid.Row="2" Style="{StaticResource SettingDivider}" />
 
-                            <Grid
-                                x:Name="ZodiacRow"
-                                Grid.Row="3"
-                                Style="{StaticResource SettingRow}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="3" VerticalAlignment="Center">
-                                    <TextBlock Style="{StaticResource SettingTitle}" Text="星座运势" />
-                                    <TextBlock
-                                        x:Name="ZodiacComment"
-                                        Style="{StaticResource SettingDesc}"
-                                        TextWrapping="Wrap" />
-                                </StackPanel>
-                                <StackPanel
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    Orientation="Horizontal"
-                                    Spacing="6">
-                                    <TextBlock
-                                        x:Name="ZodiacSymbol"
-                                        VerticalAlignment="Center"
-                                        FontFamily="{StaticResource SymbolFont}"
-                                        FontSize="12"
-                                        Foreground="{ThemeResource TextSecondaryBrush}" />
-                                    <TextBlock
-                                        x:Name="ZodiacName"
-                                        VerticalAlignment="Center"
-                                        Style="{StaticResource SettingTitle}" />
-                                    <TextBlock
-                                        x:Name="ZodiacStars"
-                                        VerticalAlignment="Center"
-                                        Margin="2,0,0,0"
-                                        FontFamily="{StaticResource SymbolFont}"
-                                        FontSize="12"
-                                        Foreground="{ThemeResource StarBrush}" />
-                                </StackPanel>
-                            </Grid>
-
-                            <Border
-                                x:Name="InfoMidDivider"
-                                Grid.Row="4"
-                                Style="{StaticResource SettingDivider}" />
-
-                            <Grid
-                                x:Name="AlmanacRow"
-                                Grid.Row="5"
-                                Style="{StaticResource SettingRow}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="3">
-                                    <TextBlock Style="{StaticResource SettingTitle}" Text="黄历" />
-                                    <TextBlock
-                                        x:Name="YiText"
-                                        FontFamily="{StaticResource UiFont}"
-                                        FontSize="12"
-                                        Foreground="{ThemeResource YiBrush}"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock
-                                        x:Name="JiText"
-                                        FontFamily="{StaticResource UiFont}"
-                                        FontSize="12"
-                                        Foreground="{ThemeResource JiBrush}"
-                                        TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Grid>
-
-                            <Border Grid.Row="6" Style="{StaticResource SettingDivider}" />
-
-                            <Grid Grid.Row="7" Padding="16,10">
+                            <Grid Grid.Row="3" Padding="16,10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -318,14 +391,454 @@
                     </Border>
                 </Grid>
 
-                <!-- ===== 天气 ===== -->
+                <!-- ===== 今日 ===== -->
+                <ScrollViewer
+                    x:Name="PageToday"
+                    Visibility="Collapsed"
+                    VerticalScrollBarVisibility="Auto"
+                    VerticalScrollMode="Auto">
+                    <StackPanel Margin="0,2,0,24">
+                        <TextBlock Style="{StaticResource PageTitle}" Text="今日" />
+                        <TextBlock Style="{StaticResource PageSubtitle}" Text="日期、天气、待办、星座与黄历，一屏看完。" />
+
+                        <Border Margin="0,20,0,0" Padding="20,18" Style="{StaticResource SettingsCard}">
+                            <StackPanel Spacing="14">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="4">
+                                        <TextBlock
+                                            x:Name="TodayDateText"
+                                            FontFamily="{StaticResource DisplayFont}"
+                                            FontSize="22"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource TextPrimaryBrush}" />
+                                        <TextBlock
+                                            x:Name="TodayLunarText"
+                                            Style="{StaticResource SettingDesc}"
+                                            Margin="0" />
+                                    </StackPanel>
+                                    <StackPanel
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Orientation="Horizontal"
+                                        Spacing="10">
+                                        <TextBlock
+                                            x:Name="TodayWeatherIcon"
+                                            VerticalAlignment="Center"
+                                            FontSize="30"
+                                            Text="⏳" />
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock
+                                                x:Name="TodayTempText"
+                                                FontFamily="{StaticResource DisplayFont}"
+                                                FontSize="26"
+                                                FontWeight="SemiBold"
+                                                HorizontalAlignment="Right"
+                                                Foreground="{ThemeResource TextPrimaryBrush}"
+                                                Text="—°" />
+                                            <TextBlock
+                                                x:Name="TodayWeatherMeta"
+                                                HorizontalAlignment="Right"
+                                                Style="{StaticResource SettingDesc}"
+                                                Margin="0" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Border Style="{StaticResource SettingDivider}" Margin="0" />
+
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="3">
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="今日待办" />
+                                        <TextBlock
+                                            x:Name="TodayTodoText"
+                                            Style="{StaticResource SettingDesc}"
+                                            Margin="0" />
+                                    </StackPanel>
+                                    <Button
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource SettingButton}"
+                                        Click="OnGoTodo"
+                                        Content="去添加" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock x:Name="TodayZodiacHeader" Style="{StaticResource SectionHeader}" Text="星座运势" />
+
+                        <Border x:Name="TodayZodiacCard" Style="{StaticResource SettingsCard}">
+                            <Grid Style="{StaticResource SettingRow}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="4" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <TextBlock
+                                            x:Name="TodayZodiacSymbol"
+                                            VerticalAlignment="Center"
+                                            FontFamily="{StaticResource SymbolFont}"
+                                            FontSize="14"
+                                            Foreground="{ThemeResource TextSecondaryBrush}" />
+                                        <TextBlock
+                                            x:Name="TodayZodiacName"
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource SettingTitle}" />
+                                    </StackPanel>
+                                    <TextBlock
+                                        x:Name="TodayZodiacComment"
+                                        Style="{StaticResource SettingDesc}"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                                <TextBlock
+                                    x:Name="TodayZodiacStars"
+                                    Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    FontFamily="{StaticResource SymbolFont}"
+                                    FontSize="14"
+                                    Foreground="{ThemeResource StarBrush}" />
+                            </Grid>
+                        </Border>
+
+                        <TextBlock x:Name="TodayAlmanacHeader" Style="{StaticResource SectionHeader}" Text="黄历" />
+
+                        <Border x:Name="TodayAlmanacCard" Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                                <Grid Style="{StaticResource SettingRow}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="3">
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="宜" />
+                                        <TextBlock
+                                            x:Name="TodayYiText"
+                                            FontFamily="{StaticResource UiFont}"
+                                            FontSize="12"
+                                            Foreground="{ThemeResource YiBrush}"
+                                            TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Border Style="{StaticResource SettingDivider}" />
+
+                                <Grid Style="{StaticResource SettingRow}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="3">
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="忌" />
+                                        <TextBlock
+                                            x:Name="TodayJiText"
+                                            FontFamily="{StaticResource UiFont}"
+                                            FontSize="12"
+                                            Foreground="{ThemeResource JiBrush}"
+                                            TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- ===== 待办 ===== -->
+                <Grid
+                    x:Name="PageTodo"
+                    Margin="0,2,0,10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource PageTitle}" Text="待办" />
+                        <TextBlock Style="{StaticResource PageSubtitle}" Text="今天的清单，勾掉一项就少一项；第二天自动从空白开始。" />
+                    </StackPanel>
+
+                    <Border
+                        Grid.Row="1"
+                        Margin="0,18,0,0"
+                        Padding="12,10"
+                        Style="{StaticResource SettingsCard}">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox
+                                x:Name="TodoInput"
+                                VerticalAlignment="Center"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                FontFamily="{StaticResource UiFont}"
+                                FontSize="14"
+                                KeyDown="OnTodoInputKeyDown"
+                                PlaceholderText="要做点什么？回车添加" />
+                            <Button
+                                Grid.Column="1"
+                                Style="{StaticResource SettingButton}"
+                                Click="OnAddTodo"
+                                Content="添加" />
+                        </Grid>
+                    </Border>
+
+                    <Border
+                        Grid.Row="2"
+                        Margin="0,12,0,0"
+                        Style="{StaticResource SettingsCard}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <ScrollViewer
+                                Padding="4,6,4,4"
+                                VerticalScrollBarVisibility="Auto">
+                                <ItemsControl x:Name="TodoList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid
+                                                MinHeight="42"
+                                                Padding="12,2"
+                                                ColumnSpacing="6">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <CheckBox
+                                                    MinWidth="0"
+                                                    VerticalAlignment="Center"
+                                                    Checked="OnTodoChecked"
+                                                    IsChecked="{Binding Done, Mode=OneWay}"
+                                                    Unchecked="OnTodoChecked" />
+                                                <TextBlock
+                                                    Grid.Column="1"
+                                                    VerticalAlignment="Center"
+                                                    FontFamily="{StaticResource UiFont}"
+                                                    FontSize="14"
+                                                    Foreground="{ThemeResource TextPrimaryBrush}"
+                                                    Opacity="{Binding Done, Converter={StaticResource DoneToOpacity}}"
+                                                    Text="{Binding Text}"
+                                                    TextWrapping="Wrap" />
+                                                <Button
+                                                    Grid.Column="2"
+                                                    Width="28"
+                                                    Height="28"
+                                                    Padding="0"
+                                                    Background="Transparent"
+                                                    BorderThickness="0"
+                                                    Click="OnRemoveTodo"
+                                                    Content="&#xE74D;"
+                                                    FontFamily="{StaticResource GlyphFont}"
+                                                    FontSize="12"
+                                                    Foreground="{ThemeResource TextTertiaryBrush}"
+                                                    ToolTipService.ToolTip="删除" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+
+                            <StackPanel
+                                x:Name="TodoEmptyText"
+                                Margin="16"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Spacing="8">
+                                <FontIcon
+                                    HorizontalAlignment="Center"
+                                    FontFamily="{StaticResource GlyphFont}"
+                                    FontSize="26"
+                                    Foreground="{ThemeResource TextTertiaryBrush}"
+                                    Glyph="&#xE73A;" />
+                                <TextBlock
+                                    HorizontalAlignment="Center"
+                                    TextAlignment="Center"
+                                    Style="{StaticResource SettingDesc}"
+                                    Text="还没有待办。写下第一件事吧。" />
+                            </StackPanel>
+
+                            <Border
+                                Grid.Row="1"
+                                Style="{StaticResource SettingDivider}" />
+
+                            <Grid Grid.Row="1" Padding="16,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    x:Name="TodoSummaryText"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource SettingDesc}"
+                                    Margin="0"
+                                    Text="0 项" />
+                                <Button
+                                    Grid.Column="1"
+                                    Style="{StaticResource SettingButton}"
+                                    Click="OnClearDoneTodo"
+                                    Content="清除已完成" />
+                            </Grid>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- ===== 历史 ===== -->
+                <Grid
+                    x:Name="PageHistory"
+                    Margin="0,2,0,10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource PageTitle}" Text="历史" />
+                            <TextBlock
+                                x:Name="HistoryCountText"
+                                Style="{StaticResource PageSubtitle}"
+                                Text="按天保存的笔记都在这里。" />
+                        </StackPanel>
+                        <Button
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource SettingButton}"
+                            Click="OnOpenFolder"
+                            Content="打开文件夹" />
+                    </Grid>
+
+                    <Grid Grid.Row="1" Margin="0,18,0,0" ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="268" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Style="{StaticResource SettingsCard}">
+                            <Grid>
+                            <ListView
+                                x:Name="HistoryList"
+                                Padding="2,4"
+                                SelectionMode="Single"
+                                SelectionChanged="OnHistorySelected">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Padding="0,4" Spacing="2">
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock
+                                                    FontFamily="{StaticResource UiFont}"
+                                                    FontSize="13"
+                                                    Foreground="{ThemeResource TextPrimaryBrush}"
+                                                    Text="{Binding DateText}" />
+                                                <TextBlock
+                                                    Grid.Column="1"
+                                                    FontFamily="{StaticResource UiFont}"
+                                                    FontSize="11"
+                                                    Foreground="{ThemeResource TextTertiaryBrush}"
+                                                    Text="{Binding CountText}" />
+                                            </Grid>
+                                            <TextBlock
+                                                FontFamily="{StaticResource UiFont}"
+                                                FontSize="12"
+                                                Foreground="{ThemeResource TextSecondaryBrush}"
+                                                MaxLines="1"
+                                                Text="{Binding Preview}"
+                                                TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+
+                            <StackPanel
+                                x:Name="HistoryEmptyText"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Spacing="6"
+                                Visibility="Collapsed">
+                                <TextBlock
+                                    HorizontalAlignment="Center"
+                                    FontFamily="{StaticResource GlyphFont}"
+                                    FontSize="20"
+                                    Foreground="{ThemeResource TextTertiaryBrush}"
+                                    Text="&#xE81C;" />
+                                <TextBlock
+                                    FontFamily="{StaticResource UiFont}"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextTertiaryBrush}"
+                                    Text="还没有历史笔记" />
+                            </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <Border Grid.Column="1" Style="{StaticResource SettingsCard}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Grid Padding="16,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="3">
+                                        <TextBlock
+                                            x:Name="HistoryTitleText"
+                                            Style="{StaticResource SettingTitle}"
+                                            Text="选择左侧的一天" />
+                                        <TextBlock
+                                            x:Name="HistoryMetaText"
+                                            Style="{StaticResource SettingDesc}"
+                                            Margin="0"
+                                            Text="这里会显示当天的笔记内容。" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Border Grid.Row="0" VerticalAlignment="Bottom" Style="{StaticResource SettingDivider}" />
+
+                                <ScrollViewer
+                                    Grid.Row="1"
+                                    Padding="16,12,16,16"
+                                    VerticalScrollBarVisibility="Auto">
+                                    <TextBlock
+                                        x:Name="HistoryPreviewText"
+                                        FontFamily="{StaticResource UiFont}"
+                                        FontSize="14"
+                                        IsTextSelectionEnabled="True"
+                                        Foreground="{ThemeResource TextPrimaryBrush}"
+                                        TextWrapping="Wrap" />
+                                </ScrollViewer>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Grid>
+
+                <!-- ===== 天气与位置 ===== -->
                 <ScrollViewer
                     x:Name="PageWeather"
                     Visibility="Collapsed"
                     VerticalScrollBarVisibility="Auto"
                     VerticalScrollMode="Auto">
                     <StackPanel Margin="0,2,0,24">
-                        <TextBlock Style="{StaticResource PageTitle}" Text="天气" />
+                        <TextBlock Style="{StaticResource PageTitle}" Text="天气与位置" />
                         <TextBlock Style="{StaticResource PageSubtitle}" Text="实时数据来自 Open-Meteo，每 10 分钟自动更新一次。" />
 
                         <Border Margin="0,20,0,0" Padding="20,18" Style="{StaticResource SettingsCard}">
@@ -543,7 +1056,7 @@
                     VerticalScrollMode="Auto">
                     <StackPanel Margin="0,2,0,24">
                         <TextBlock Style="{StaticResource PageTitle}" Text="显示与外观" />
-                        <TextBlock Style="{StaticResource PageSubtitle}" Text="选择桌面卡片与便签页上要出现的信息，以及窗口的配色。" />
+                        <TextBlock Style="{StaticResource PageSubtitle}" Text="选择要出现的信息与桌面卡片的行为；配色在「主题」页里改。" />
 
                         <TextBlock Style="{StaticResource SectionHeader}" Text="今日信息" />
 
@@ -634,7 +1147,181 @@
                             </StackPanel>
                         </Border>
 
-                        <TextBlock Style="{StaticResource SectionHeader}" Text="外观" />
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="桌面卡片" />
+
+                        <Border Style="{StaticResource SettingsCard}">
+                            <Grid Style="{StaticResource SettingRow}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="3" VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource SettingTitle}" Text="始终置顶" />
+                                    <TextBlock Style="{StaticResource SettingDesc}" Text="让卡片盖在其他窗口之上" />
+                                </StackPanel>
+                                <ToggleSwitch
+                                    x:Name="AlwaysOnTopSwitch"
+                                    Grid.Column="1"
+                                    Style="{StaticResource SettingSwitch}" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- ===== 主题 ===== -->
+                <ScrollViewer
+                    x:Name="PageTheme"
+                    Visibility="Collapsed"
+                    VerticalScrollBarVisibility="Auto"
+                    VerticalScrollMode="Auto">
+                    <StackPanel Margin="0,2,0,24">
+                        <TextBlock Style="{StaticResource PageTitle}" Text="主题" />
+                        <TextBlock Style="{StaticResource PageSubtitle}" Text="换一套配色。切到「液态玻璃」会多一层实时模糊的毛玻璃背景。" />
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="配色" />
+
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border
+                                x:Name="TileSystem"
+                                Grid.Column="0"
+                                Tag="system"
+                                Tapped="OnThemeTileTapped"
+                                Style="{StaticResource ThemeTile}">
+                                <StackPanel Spacing="8">
+                                    <Border
+                                        Height="62"
+                                        CornerRadius="6"
+                                        Background="#F3F3F3">
+                                        <Grid Margin="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="26" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="#E4E6EB" CornerRadius="3" />
+                                            <StackPanel Grid.Column="1" Margin="6,0,0,0" Spacing="4">
+                                                <Border Height="8" Background="#D6D8DE" CornerRadius="2" />
+                                                <Border Height="26" Background="#FFFFFF" CornerRadius="3" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="跟随系统" />
+                                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0,2,0,0" Text="深浅随 Windows" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border
+                                x:Name="TileLight"
+                                Grid.Column="1"
+                                Tag="light"
+                                Tapped="OnThemeTileTapped"
+                                Style="{StaticResource ThemeTile}">
+                                <StackPanel Spacing="8">
+                                    <Border
+                                        Height="62"
+                                        CornerRadius="6"
+                                        Background="#FAFAFC">
+                                        <Grid Margin="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="26" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="#ECEEF2" CornerRadius="3" />
+                                            <StackPanel Grid.Column="1" Margin="6,0,0,0" Spacing="4">
+                                                <Border Height="8" Background="#DDDFE6" CornerRadius="2" />
+                                                <Border Height="26" Background="#FFFFFF" CornerRadius="3" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="浅色" />
+                                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0,2,0,0" Text="纯白、干净" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border
+                                x:Name="TileDark"
+                                Grid.Column="2"
+                                Tag="dark"
+                                Tapped="OnThemeTileTapped"
+                                Style="{StaticResource ThemeTile}">
+                                <StackPanel Spacing="8">
+                                    <Border
+                                        Height="62"
+                                        CornerRadius="6"
+                                        Background="#1C1D22">
+                                        <Grid Margin="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="26" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="#2A2C33" CornerRadius="3" />
+                                            <StackPanel Grid.Column="1" Margin="6,0,0,0" Spacing="4">
+                                                <Border Height="8" Background="#3A3D46" CornerRadius="2" />
+                                                <Border Height="26" Background="#26282F" CornerRadius="3" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="深色" />
+                                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0,2,0,0" Text="夜间护眼" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border
+                                x:Name="TileLiquid"
+                                Grid.Column="3"
+                                Tag="liquid"
+                                Tapped="OnThemeTileTapped"
+                                Style="{StaticResource ThemeTile}">
+                                <StackPanel Spacing="8">
+                                    <Border Height="62" CornerRadius="6">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                <GradientStop Color="#BFE8F1FF" Offset="0" />
+                                                <GradientStop Color="#CFF7F0FB" Offset="0.5" />
+                                                <GradientStop Color="#BFDDF3FF" Offset="1" />
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                        <Grid Margin="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="26" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="#99FFFFFF" CornerRadius="3" />
+                                            <StackPanel Grid.Column="1" Margin="6,0,0,0" Spacing="4">
+                                                <Border
+                                                    Height="8"
+                                                    Background="#B3FFFFFF"
+                                                    CornerRadius="2" />
+                                                <Border
+                                                    Height="26"
+                                                    Background="#E6FFFFFF"
+                                                    BorderBrush="#99FFFFFF"
+                                                    BorderThickness="1"
+                                                    CornerRadius="3" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="液态玻璃" />
+                                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0,2,0,0" Text="半透 + 实时模糊" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="毛玻璃" />
 
                         <Border Style="{StaticResource SettingsCard}">
                             <StackPanel>
@@ -644,14 +1331,27 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Spacing="3" VerticalAlignment="Center">
-                                        <TextBlock Style="{StaticResource SettingTitle}" Text="主题" />
-                                        <TextBlock Style="{StaticResource SettingDesc}" Text="切换后程序会自动重启一次" />
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="背景不透明度" />
+                                        <TextBlock
+                                            x:Name="GlassHintText"
+                                            Style="{StaticResource SettingDesc}"
+                                            Text="越往上拖，背景越透，窗户后的内容越清楚。" />
                                     </StackPanel>
-                                    <ComboBox
-                                        x:Name="ThemeCombo"
+                                    <StackPanel
                                         Grid.Column="1"
-                                        MinWidth="132"
-                                        Style="{StaticResource SettingCombo}" />
+                                        VerticalAlignment="Center"
+                                        Orientation="Horizontal"
+                                        Spacing="10">
+                                        <Slider
+                                            x:Name="GlassSlider"
+                                            Width="190" />
+                                        <TextBlock
+                                            x:Name="GlassValueText"
+                                            Width="42"
+                                            VerticalAlignment="Center"
+                                            TextAlignment="Right"
+                                            Style="{StaticResource SettingValue}" />
+                                    </StackPanel>
                                 </Grid>
 
                                 <Border Style="{StaticResource SettingDivider}" />
@@ -659,18 +1359,27 @@
                                 <Grid Style="{StaticResource SettingRow}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Spacing="3" VerticalAlignment="Center">
-                                        <TextBlock Style="{StaticResource SettingTitle}" Text="桌面卡片置顶" />
-                                        <TextBlock Style="{StaticResource SettingDesc}" Text="让卡片始终盖在其他窗口之上" />
+                                    <StackPanel Spacing="3">
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="系统背景" />
+                                        <TextBlock
+                                            x:Name="BackdropStatusText"
+                                            Style="{StaticResource SettingDesc}"
+                                            TextWrapping="Wrap" />
                                     </StackPanel>
-                                    <ToggleSwitch
-                                        x:Name="AlwaysOnTopSwitch"
-                                        Grid.Column="1"
-                                        Style="{StaticResource SettingSwitch}" />
                                 </Grid>
                             </StackPanel>
+                        </Border>
+
+                        <Border
+                            Margin="0,14,0,0"
+                            Padding="16,12"
+                            Style="{StaticResource SettingsCard}">
+                            <TextBlock
+                                Style="{StaticResource SettingDesc}"
+                                Margin="0"
+                                TextWrapping="Wrap"
+                                Text="切换配色后程序会自动重启一次，桌面卡片与任务栏小条会一起换色。" />
                         </Border>
                     </StackPanel>
                 </ScrollViewer>
@@ -770,7 +1479,7 @@
                     VerticalScrollMode="Auto">
                     <StackPanel Margin="0,2,0,24">
                         <TextBlock Style="{StaticResource PageTitle}" Text="关于" />
-                        <TextBlock Style="{StaticResource PageSubtitle}" Text="方寸便签 v1.2 · WinUI 3 · MIT 许可" />
+                        <TextBlock Style="{StaticResource PageSubtitle}" Text="方寸便签 v1.3 · WinUI 3 · MIT 许可" />
 
                         <TextBlock Style="{StaticResource SectionHeader}" Text="应用" />
 
@@ -880,5 +1589,22 @@
                 </ScrollViewer>
             </Grid>
         </Grid>
+
+        <!-- 液态玻璃高光层：只在高光主题下淡入，不吃点击 -->
+        <Border
+            x:Name="GlassSheen"
+            Canvas.ZIndex="99"
+            IsHitTestVisible="False"
+            Opacity="0">
+            <Border.Background>
+                <!-- 玻璃高光：顶部一条亮带 + 底部极淡反光，覆盖整窗时读起来像一层玻璃 -->
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0.35,1">
+                    <GradientStop Color="#5CFFFFFF" Offset="0" />
+                    <GradientStop Color="#1FFFFFFF" Offset="0.16" />
+                    <GradientStop Color="#00FFFFFF" Offset="0.46" />
+                    <GradientStop Color="#0FFFFFFF" Offset="1" />
+                </LinearGradientBrush>
+            </Border.Background>
+        </Border>
     </Grid>
 </Window>

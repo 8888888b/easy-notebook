@@ -10,6 +10,29 @@ public static class Program
 {
     public const string MutexName = "EasyNotebook.SingleInstance.7f3c";
 
+    private static Mutex? _primary;
+
+    /// <summary>
+    /// 重启前主动放锁。否则新进程启动时看到锁仍被本进程占用，会当作「第二实例」
+    /// 直接退出，结果旧进程也退出了 —— 应用就这么凭空消失。
+    /// </summary>
+    public static void ReleasePrimary()
+    {
+        try
+        {
+            _primary?.ReleaseMutex();
+        }
+        catch { /* 未持有则忽略 */ }
+
+        try
+        {
+            _primary?.Dispose();
+        }
+        catch { /* ignore */ }
+
+        _primary = null;
+    }
+
     [STAThread]
     private static void Main(string[] args)
     {
@@ -18,9 +41,11 @@ public static class Program
         try
         {
             // 单实例：已有实例则通知它显示卡片，本进程直接退出
-            using var mutex = new Mutex(true, MutexName, out bool isNew);
+            _primary = new Mutex(true, MutexName, out bool isNew);
             if (!isNew)
             {
+                _primary.Dispose();
+                _primary = null;
                 SingleInstance.SignalExisting();
                 return;
             }

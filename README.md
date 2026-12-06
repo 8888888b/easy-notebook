@@ -11,14 +11,34 @@
 输入即自动保存；天气、湿度、空气质量**联网实时更新**（Open-Meteo，免密钥），
 星座运势与黄历按日期生成，可在设置里逐项开关；平时收进托盘，右键即刻速记。
 
-界面按 **Windows 11「设置」** 的规范来做：左侧导航 + 8px 圆角卡片 + 14/12 两级文字 + 系统强调色指示条。
+主窗口除了写笔记，还带**今日一览**（日期 / 天气 / 待办摘要 / 星座 / 黄历）、
+**当日待办清单**和**按天回看的历史页**；配色有四套可选，其中「液态玻璃」会叠一层实时模糊的半透明背景。
+
+界面按 **Windows 11「设置」** 的规范来做：左侧分组导航 + 圆角卡片 + 14/12 两级文字 + 强调色指示条。
 
 ![主窗口](Assets/preview-main.png)
 
 <p align="center">
-  <img src="Assets/preview-weather.png" width="49%" alt="天气页">
-  <img src="Assets/preview-settings.png" width="49%" alt="显示与外观">
+  <img src="Assets/preview-today.png" width="32%" alt="今日">
+  <img src="Assets/preview-todo.png" width="32%" alt="待办">
+  <img src="Assets/preview-history.png" width="32%" alt="历史">
 </p>
+
+<p align="center">
+  <img src="Assets/preview-theme.png" width="49%" alt="主题与毛玻璃">
+  <img src="Assets/preview-liquid.png" width="49%" alt="液态玻璃主题">
+</p>
+
+<p align="center">
+  <img src="Assets/preview-weather.png" width="32%" alt="天气页">
+  <img src="Assets/preview-settings.png" width="32%" alt="显示与外观">
+  <img src="Assets/preview-widget.png" width="30%" alt="桌面卡片">
+</p>
+
+> A lightweight note widget for Windows 11, built with WinUI 3. Three surfaces — a normal window,
+> a strip embedded in the taskbar, and a frosted card on the desktop — share one daily note that
+> saves itself as you type. The main window also has a today overview, a daily to-do list, a note
+> history browser, and four colour themes including a translucent "liquid glass" one.
 
 <p align="center">
   <img src="Assets/preview-widget.png" width="330" alt="桌面卡片">
@@ -42,8 +62,13 @@
 
 | 功能 | 说明 |
 | --- | --- |
-| Windows 设置式界面 | 左侧导航（便签 / 天气 / 显示与外观 / 启动与位置 / 关于），内容区是分组卡片，行内左侧标题副标题、右侧开关或下拉框 |
+| Windows 设置式界面 | 左侧分「常用 / 设置」两组共 9 项，顶部带搜索框，底部是速记 / 卡片 / 小条三个快捷按钮 |
 | 每日一页 | 笔记按天存为 `notes\yyyy-MM-dd.md`，输入后约 0.6 秒自动保存，三个入口共享同一份内容 |
+| 今日一览 | 日期与农历、实时天气、今日待办摘要、星座运势、黄历宜忌，一屏看完 |
+| 待办清单 | 按天一份 `todos\yyyy-MM-dd.json`，勾选即淡化、可逐条删除或一键清除已完成；未完成数量显示在侧栏徽标上 |
+| 历史回顾 | 按天倒序列出已写过的笔记，显示日期、字数与首行摘要，右侧预览全文，可搜索过滤、一键打开文件夹 |
+| 主题 | 跟随系统 / 浅色 / 深色 / **液态玻璃** 四选一，切换后自动重启并整体换色 |
+| 毛玻璃 | 底层用 `DesktopAcrylicBackdrop` 实时模糊，另给一条「背景不透明度」滑块（55%–100%），越往上背景越透 |
 | 联网天气 | 实时温度、体感、湿度、风力风向、当日高低温、天气现象图标 |
 | 联网空气 | 欧洲 AQI + PM2.5，折算成「优 / 良 / 中等 / 较差 / 很差 / 极差」 |
 | 定位方式 | 默认按公网 IP 自动定位城市，也可手动输入中文城市名 |
@@ -52,7 +77,6 @@
 | 长按拖动 | 卡片任意非文字区域按住约 0.4 秒后拖动，位置自动记住 |
 | 托盘常驻 | 关主窗口＝收进托盘，程序继续在后台刷新天气与保存笔记；左键切换卡片，右键弹速记小窗 |
 | 快捷键 | `Ctrl+Alt+N` 速记小窗、`Ctrl+Alt+W` 显示/隐藏卡片、`Ctrl+Alt+M` 打开主窗口 |
-| 主题 | 跟随系统 / 浅色 / 深色，配色取 Fluent 官方 ARGB 值，强调色读系统 `UISettings` |
 | 开机启动 | 写入当前用户 Run 键，可在设置里开关 |
 
 ## 天气数据来源
@@ -70,9 +94,9 @@
 
 ## 获取与安装
 
-**安装包（推荐）**：下载 [EasyNotebook-1.2.0-x64.msi](https://github.com/8888888b/easy-notebook/releases/download/v1.2.0/EasyNotebook-1.2.0-x64.msi) 双击安装。默认装到 `C:\Program Files\方寸便签\`，创建开始菜单与桌面快捷方式，可从「设置 → 应用 → 已安装的应用」卸载。
+**安装包（推荐）**：下载 [EasyNotebook-1.3.0-x64.msi](https://github.com/8888888b/easy-notebook/releases/download/v1.3.0/EasyNotebook-1.3.0-x64.msi) 双击安装。默认装到 `C:\Program Files\方寸便签\`，创建开始菜单与桌面快捷方式，可从「设置 → 应用 → 已安装的应用」卸载。
 
-**便携版**：下载 [EasyNotebook-v1.2-win-x64.zip](https://github.com/8888888b/easy-notebook/releases/download/v1.2.0/EasyNotebook-v1.2-win-x64.zip) 解压，双击 `EasyNotebook.exe`，不写注册表、不留安装目录。
+**便携版**：下载 [EasyNotebook-v1.3-win-x64.zip](https://github.com/8888888b/easy-notebook/releases/download/v1.3.0/EasyNotebook-v1.3-win-x64.zip) 解压，双击 `EasyNotebook.exe`，不写注册表、不留安装目录。
 
 **从源码**：
 
@@ -96,7 +120,7 @@ dotnet publish -c Release -r win-x64 -o publish        # 生成可直接分发�
 打包安装器需要 [WiX 5](https://wixtoolset.org/)（`dotnet tool install --global wix --version 5.0.2`）：
 
 ```powershell
-wix build installer/EasyNotebook.wxs -arch x64 -o dist/EasyNotebook-1.2.0-x64.msi
+wix build installer/EasyNotebook.wxs -arch x64 -o dist/EasyNotebook-1.3.0-x64.msi
 ```
 
 `RuntimeIdentifier` 与 `WindowsAppSDKSelfContained` 已在 csproj 里配好。发布目标里有两个自定义 Target：
@@ -109,9 +133,10 @@ wix build installer/EasyNotebook.wxs -arch x64 -o dist/EasyNotebook-1.2.0-x64.ms
 
 ```
 %APPDATA%\EasyNotebook\
-├─ settings.json          配置（显示项、星座、主题、位置、城市与坐标、各入口开关）
+├─ settings.json          配置（显示项、星座、主题、背景不透明度、位置、城市与坐标、各入口开关）
 ├─ weather-cache.json     最近一次成功取得的天气，断网时回退显示
 ├─ notes\2026-12-05.md    每天的笔记，纯文本，可自行备份或编辑
+├─ todos\2026-12-05.json  每天的待办清单，纯文本 JSON
 └─ debug.log / error.log  仅在出现异常时写入
 ```
 
@@ -120,17 +145,20 @@ wix build installer/EasyNotebook.wxs -arch x64 -o dist/EasyNotebook-1.2.0-x64.ms
 ```
 EasyNotebook.csproj             项目（win-x64，自包含 Windows App SDK）
 Program.cs                      入口：单实例互斥、启动应用
-App.xaml(.cs)                   装配：天气服务、托盘、热键、三种窗口调度
+App.xaml(.cs)                   装配：天气服务、托盘、热键、三种窗口调度、主题字典替换
 Styles/Theme.xaml               Fluent 配色（浅/深两套）与字体
-Styles/Controls.xaml            设置页组件：卡片、设置行、导航项、开关
-Views/MainWindow.xaml           主窗口（导航 + 便签 / 天气 / 设置 / 关于）
+Styles/ThemeLiquid.xaml         液态玻璃配色（与 Theme.xaml 键名一致，启动时整表替换）
+Styles/Controls.xaml            设置页组件：卡片、设置行、导航项、徽标、主题预览块、开关
+Views/MainWindow.xaml           主窗口（分组导航 + 便签 / 今日 / 待办 / 历史 / 主题 / 各项设置）
+Views/DoneToOpacityConverter.cs 待办完成态淡化用的值转换器
 Views/WidgetWindow.xaml         桌面玻璃卡片（展开态、气泡态、卡内设置）
 Views/TaskbarBandWindow.xaml    任务栏内嵌小条（时钟 / 天气 / 笔记首行）
 Views/QuickNoteWindow.xaml      托盘右键速记小窗
 Services/WeatherService.cs      联网天气、空气、地理编码、IP 定位、本地缓存
 Services/DailyInfoService.cs    每日信息聚合（有联网数据用实时，否则本地推算）
+Services/TodoStore.cs           按天保存的待办清单（原子写、变更通知）
 Services/                       其余：设置、笔记、农历、开机启动、日志
-Native/                         Win32 互操作：托盘、DWM 圆角、窗口子类化、热键
+Native/                         Win32 互操作：托盘、DWM 圆角、Acrylic、窗口子类化、热键
 Assets/                         图标与文档配图
 installer/EasyNotebook.wxs      WiX 安装包定义（MSI，含开始菜单与桌面快捷方式）
 tools/                          开发期截图与图标脚本，运行时不需要
@@ -150,6 +178,20 @@ tools/                          开发期截图与图标脚本，运行时不需
   导致 `settings.json` 静默保存失败；加上 `JsonNumberHandling.AllowNamedFloatingPointLiterals` 即可。
 - **TextBlock 字体层级**：`Segoe UI Variable Display` 用于 28px 页面标题，`Segoe UI Variable Text` 用于正文，
   和系统设置保持一致；行高与间距用 8 / 12 / 16 的倍数。
+- **去掉输入框的聚焦下划线**：只把 `TextControlElevationBorderBrush` 设成透明没用。聚焦态是模板
+  Storyboard 直接改 `BorderElement.BorderThickness` 与 `BorderBrush`，取的是
+  `TextControlBorderThemeThicknessFocused`（`1,1,1,2`）和 `TextControlBorderBrushFocused`；
+  而后者在主题字典里已经被 `StaticResource` 解析成蓝渐变了，所以必须覆盖
+  `TextControlBorderBrushFocused` 本身，并把 thickness 资源换成一圈 0。
+- **`TextBox.Text` 的换行是 `\r`**：WinUI 的文本框内部用回车符分行，直接落盘的 `.md` 会变成纯 CR 文件，
+  再用 `Split('\n')` 取首行就取不到 —— 整篇笔记会被当成一行显示在历史列表里。统一在存取时归一到
+  `\r\n` / `\r`，切分行时同时认 `\r\n`、`\r`、`\n`。
+- **合并字典换主题**：`Application.Current.Resources` 在 `App` 构造函数里访问会抛 `COMException
+  0x8000FFFF`（被 catch 就成了"主题静默不生效"），要挪到 `OnLaunched`；另外同名键在多个
+  MergedDictionaries 里**不能指望后加的覆盖**，得把 `Theme.xaml` 那一格整条替换成 `ThemeLiquid.xaml`。
+- **重启换主题要放锁**：`Program.Main` 用命名互斥做单实例。如果先 `Process.Start` 再退出旧进程，
+  新进程会撞上还握着的互斥锁、认为自己只是"第二个实例"而立刻退出，旧进程也跟着退出 —— 应用凭空消失。
+  正确顺序是先把互斥锁释放掉，再拉起新进程。
 
 ## 已知限制
 
