@@ -41,14 +41,8 @@
 > history browser, and four colour themes including a translucent "liquid glass" one.
 
 <p align="center">
-  <img src="Assets/preview-widget.png" width="330" alt="桌面卡片">
-  &nbsp;&nbsp;
   <img src="Assets/preview-band.png" width="330" alt="任务栏小条">
 </p>
-
-> A lightweight note widget for Windows 11, built with WinUI 3. Three surfaces — a normal window,
-> a strip embedded in the taskbar, and a frosted card on the desktop — share one daily note that
-> saves itself as you type. Weather and air quality come from Open-Meteo in real time.
 
 ## 三种入口
 
