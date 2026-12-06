@@ -182,6 +182,23 @@
                             </StackPanel>
                         </RadioButton>
 
+                        <RadioButton
+                            x:Name="NavAi"
+                            Tag="4"
+                            Checked="OnNavChecked"
+                            Style="{StaticResource NavItem}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock
+                                    Width="20"
+                                    VerticalAlignment="Center"
+                                    FontFamily="{StaticResource SymbolFont}"
+                                    FontSize="13"
+                                    Foreground="{ThemeResource TextPrimaryBrush}"
+                                    Text="✦" />
+                                <TextBlock Style="{StaticResource NavItemText}" Text="AI 建议" />
+                            </StackPanel>
+                        </RadioButton>
+
                         <TextBlock
                             Margin="16,14,0,6"
                             Style="{StaticResource NavSection}"
@@ -189,7 +206,7 @@
 
                         <RadioButton
                             x:Name="NavWeather"
-                            Tag="4"
+                            Tag="5"
                             Checked="OnNavChecked"
                             Style="{StaticResource NavItem}">
                             <StackPanel Orientation="Horizontal">
@@ -200,7 +217,7 @@
 
                         <RadioButton
                             x:Name="NavAppearance"
-                            Tag="5"
+                            Tag="6"
                             Checked="OnNavChecked"
                             Style="{StaticResource NavItem}">
                             <StackPanel Orientation="Horizontal">
@@ -211,7 +228,7 @@
 
                         <RadioButton
                             x:Name="NavTheme"
-                            Tag="6"
+                            Tag="7"
                             Checked="OnNavChecked"
                             Style="{StaticResource NavItem}">
                             <StackPanel Orientation="Horizontal">
@@ -222,7 +239,7 @@
 
                         <RadioButton
                             x:Name="NavStartup"
-                            Tag="7"
+                            Tag="8"
                             Checked="OnNavChecked"
                             Style="{StaticResource NavItem}">
                             <StackPanel Orientation="Horizontal">
@@ -233,7 +250,7 @@
 
                         <RadioButton
                             x:Name="NavAbout"
-                            Tag="8"
+                            Tag="9"
                             Checked="OnNavChecked"
                             Style="{StaticResource NavItem}">
                             <StackPanel Orientation="Horizontal">
@@ -289,7 +306,7 @@
                             FontFamily="{StaticResource UiFont}"
                             FontSize="11"
                             Foreground="{ThemeResource TextTertiaryBrush}"
-                            Text="v1.3 · 本地存储 · 开源" />
+                            Text="v1.4 · 本地存储 · 开源" />
                     </Button>
                 </StackPanel>
             </Grid>
@@ -831,6 +848,266 @@
                     </Grid>
                 </Grid>
 
+                <!-- ===== AI 建议 ===== -->
+                <ScrollViewer
+                    x:Name="PageAi"
+                    Visibility="Collapsed"
+                    VerticalScrollBarVisibility="Auto"
+                    VerticalScrollMode="Auto">
+                    <StackPanel Margin="0,2,0,24">
+                        <TextBlock Style="{StaticResource PageTitle}" Text="AI 建议" />
+                        <TextBlock Style="{StaticResource PageSubtitle}" Text="把天气、星座、运势和今天的笔记交给 AI，换回一条真正用得上的提醒；也可以直接聊两句。" />
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="今日综合建议" />
+
+                        <Border x:Name="AiBriefCard" Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                                <Grid Padding="16,14,12,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        Margin="0,0,7,0"
+                                        VerticalAlignment="Center"
+                                        FontFamily="{StaticResource SymbolFont}"
+                                        FontSize="13"
+                                        Foreground="{ThemeResource AccentBrush}"
+                                        Text="✦" />
+                                    <TextBlock
+                                        x:Name="AiBriefHeaderText"
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource SettingTitle}"
+                                        Text="今日建议" />
+                                    <Button
+                                        x:Name="AiBriefRefreshButton"
+                                        Grid.Column="2"
+                                        Style="{StaticResource SettingButton}"
+                                        Click="OnRefreshAiBrief"
+                                        Content="重新生成" />
+                                </Grid>
+
+                                <TextBlock
+                                    x:Name="AiBriefText"
+                                    Margin="16,10,16,4"
+                                    FontFamily="{StaticResource UiFont}"
+                                    FontSize="14.5"
+                                    LineHeight="25"
+                                    TextWrapping="Wrap"
+                                    IsTextSelectionEnabled="True"
+                                    Foreground="{ThemeResource TextPrimaryBrush}"
+                                    Text="正在结合今天的信息整理建议…" />
+
+                                <TextBlock
+                                    x:Name="AiBriefMetaText"
+                                    Margin="16,2,16,14"
+                                    FontFamily="{StaticResource UiFont}"
+                                    FontSize="11"
+                                    TextWrapping="Wrap"
+                                    Foreground="{ThemeResource TextTertiaryBrush}" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="和 AI 聊聊" />
+
+                        <Border Style="{StaticResource SettingsCard}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <ScrollViewer
+                                    x:Name="ChatScroll"
+                                    MinHeight="112"
+                                    MaxHeight="330"
+                                    Padding="14,12,14,10"
+                                    VerticalScrollBarVisibility="Auto"
+                                    VerticalScrollMode="Auto">
+                                    <StackPanel>
+                                        <TextBlock
+                                            x:Name="ChatEmptyText"
+                                            Margin="2,6,2,6"
+                                            FontFamily="{StaticResource UiFont}"
+                                            FontSize="12.5"
+                                            LineHeight="20"
+                                            TextWrapping="Wrap"
+                                            Foreground="{ThemeResource TextTertiaryBrush}"
+                                            Text="还没有对话。试试问：「今天适合出门吗」「下午先做哪件事」「帮我把这周的计划排一下」。" />
+                                        <ItemsControl x:Name="ChatList">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Margin="0,4" HorizontalAlignment="{Binding Align}">
+                                                        <TextBlock
+                                                            Margin="3,0,3,3"
+                                                            FontFamily="{StaticResource UiFont}"
+                                                            FontSize="10.5"
+                                                            HorizontalAlignment="{Binding Align}"
+                                                            Foreground="{ThemeResource TextTertiaryBrush}"
+                                                            Text="{Binding Author}" />
+                                                        <Border
+                                                            MaxWidth="520"
+                                                            Padding="12,9"
+                                                            Background="{Binding BubbleBrush}"
+                                                            CornerRadius="11">
+                                                            <TextBlock
+                                                                FontFamily="{StaticResource UiFont}"
+                                                                FontSize="13"
+                                                                LineHeight="21"
+                                                                TextWrapping="Wrap"
+                                                                IsTextSelectionEnabled="True"
+                                                                Foreground="{Binding TextBrush}"
+                                                                Text="{Binding Text}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </ScrollViewer>
+
+                                <Border
+                                    Grid.Row="0"
+                                    VerticalAlignment="Bottom"
+                                    Style="{StaticResource SettingDivider}" />
+
+                                <Grid
+                                    Grid.Row="1"
+                                    Padding="14,10,14,12"
+                                    ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox
+                                        x:Name="ChatInput"
+                                        MinHeight="34"
+                                        Padding="10,6"
+                                        VerticalAlignment="Center"
+                                        FontFamily="{StaticResource UiFont}"
+                                        FontSize="13"
+                                        PlaceholderText="问点什么，回车发送…"
+                                        KeyDown="OnChatInputKeyDown" />
+                                    <Button
+                                        x:Name="ChatSendButton"
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource SettingButton}"
+                                        Click="OnSendChat"
+                                        Content="发送" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="AI 设置" />
+
+                        <Border Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                                <Grid Style="{StaticResource SettingRow}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="AI 建议" />
+                                        <TextBlock Style="{StaticResource SettingDesc}" Text="在桌面卡片里显示提醒，并启用上面的对话" />
+                                    </StackPanel>
+                                    <ToggleSwitch
+                                        x:Name="AiSwitch"
+                                        Grid.Column="1"
+                                        Style="{StaticResource SettingSwitch}" />
+                                </Grid>
+
+                                <Border Style="{StaticResource SettingDivider}" />
+
+                                <Grid Style="{StaticResource SettingRow}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="接口" />
+                                        <TextBlock Style="{StaticResource SettingDesc}" Text="内置免费接口开箱可用，也可以换成自己的 OpenAI 兼容服务" />
+                                    </StackPanel>
+                                    <ComboBox
+                                        x:Name="AiProviderCombo"
+                                        Grid.Column="1"
+                                        Style="{StaticResource SettingCombo}" />
+                                </Grid>
+
+                                <StackPanel x:Name="AiCustomPanel" Visibility="Collapsed">
+                                    <Border Style="{StaticResource SettingDivider}" />
+                                    <StackPanel Padding="16,12" Spacing="6">
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="接口地址" />
+                                        <TextBox
+                                            x:Name="AiBaseUrlBox"
+                                            FontFamily="{StaticResource UiFont}"
+                                            FontSize="13"
+                                            PlaceholderText="https://api.deepseek.com/v1" />
+                                        <TextBlock Style="{StaticResource SettingDesc}" Text="填到 /v1 或完整的 /chat/completions 都可以。" />
+                                    </StackPanel>
+
+                                    <Border Style="{StaticResource SettingDivider}" />
+                                    <StackPanel Padding="16,12" Spacing="6">
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="API Key" />
+                                        <PasswordBox
+                                            x:Name="AiKeyBox"
+                                            FontFamily="{StaticResource UiFont}"
+                                            FontSize="13"
+                                            PlaceholderText="sk-…" />
+                                        <TextBlock Style="{StaticResource SettingDesc}" Text="只写进本机的 settings.json，不会发到其他地方。" />
+                                    </StackPanel>
+
+                                    <Border Style="{StaticResource SettingDivider}" />
+                                    <StackPanel Padding="16,12" Spacing="6">
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="模型名" />
+                                        <TextBox
+                                            x:Name="AiModelBox"
+                                            FontFamily="{StaticResource UiFont}"
+                                            FontSize="13"
+                                            PlaceholderText="deepseek-chat / gpt-4o-mini / qwen-plus" />
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <Border Style="{StaticResource SettingDivider}" />
+
+                                <Grid Style="{StaticResource SettingRow}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="连接" />
+                                        <TextBlock
+                                            x:Name="AiTestText"
+                                            Style="{StaticResource SettingDesc}"
+                                            Text="改完点右侧按钮保存，并确认接口能通。" />
+                                    </StackPanel>
+                                    <Button
+                                        x:Name="AiTestButton"
+                                        Grid.Column="1"
+                                        Style="{StaticResource SettingButton}"
+                                        Click="OnSaveAiSettings"
+                                        Content="保存并测试" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border
+                            Margin="0,14,0,0"
+                            Padding="16,12"
+                            Style="{StaticResource SettingsCard}">
+                            <TextBlock
+                                Style="{StaticResource SettingDesc}"
+                                Margin="0"
+                                TextWrapping="Wrap"
+                                Text="内置接口是社区免费提供的匿名通道，高峰时可能排队或暂时不可用；这时会自动退回按天气、待办和笔记生成的本地提醒，不影响使用。" />
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
                 <!-- ===== 天气与位置 ===== -->
                 <ScrollViewer
                     x:Name="PageWeather"
@@ -1176,7 +1453,7 @@
                     VerticalScrollMode="Auto">
                     <StackPanel Margin="0,2,0,24">
                         <TextBlock Style="{StaticResource PageTitle}" Text="主题" />
-                        <TextBlock Style="{StaticResource PageSubtitle}" Text="换一套配色。切到「液态玻璃」会多一层实时模糊的毛玻璃背景。" />
+                        <TextBlock Style="{StaticResource PageSubtitle}" Text="换一套配色。选「毛玻璃」会叠一层实时模糊的半透明背景。" />
 
                         <TextBlock Style="{StaticResource SectionHeader}" Text="配色" />
 
@@ -1314,14 +1591,14 @@
                                         </Grid>
                                     </Border>
                                     <StackPanel>
-                                        <TextBlock Style="{StaticResource SettingTitle}" Text="液态玻璃" />
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="毛玻璃" />
                                         <TextBlock Style="{StaticResource SettingDesc}" Margin="0,2,0,0" Text="半透 + 实时模糊" />
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
                         </Grid>
 
-                        <TextBlock Style="{StaticResource SectionHeader}" Text="毛玻璃" />
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="背景" />
 
                         <Border Style="{StaticResource SettingsCard}">
                             <StackPanel>
@@ -1479,7 +1756,7 @@
                     VerticalScrollMode="Auto">
                     <StackPanel Margin="0,2,0,24">
                         <TextBlock Style="{StaticResource PageTitle}" Text="关于" />
-                        <TextBlock Style="{StaticResource PageSubtitle}" Text="方寸便签 v1.3 · WinUI 3 · MIT 许可" />
+                        <TextBlock Style="{StaticResource PageSubtitle}" Text="方寸便签 v1.4 · WinUI 3 · MIT 许可" />
 
                         <TextBlock Style="{StaticResource SectionHeader}" Text="应用" />
 
@@ -1590,7 +1867,7 @@
             </Grid>
         </Grid>
 
-        <!-- 液态玻璃高光层：只在高光主题下淡入，不吃点击 -->
+        <!-- 毛玻璃主题的高光层：只在该主题下淡入，不吃点击 -->
         <Border
             x:Name="GlassSheen"
             Canvas.ZIndex="99"

@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using EasyNotebook.Native;
 using EasyNotebook.Services;
@@ -19,7 +20,7 @@ namespace EasyNotebook.Views;
 public sealed partial class WidgetWindow : Window
 {
     private const int ExpandedWidth = 360;
-    private const int ExpandedHeight = 476;
+    private const int ExpandedHeight = 560;
     private const int BubbleSize = 68;
     
     private double Scale => WindowHelper.GetScale(Hwnd);
@@ -31,11 +32,17 @@ public sealed partial class WidgetWindow : Window
     private readonly SettingsService _settingsService;
     private readonly NoteStore _noteStore;
     private readonly WeatherService _weatherService;
+    private readonly AiService _ai;
     private readonly DailyInfoService _dailyInfo = new();
 
     private readonly DispatcherTimer _clockTimer = new();
     private readonly DispatcherTimer _saveTimer = new();
     private readonly DispatcherTimer _holdTimer = new();
+    private readonly DispatcherTimer _briefTimer = new();
+
+    private CancellationTokenSource? _briefCts;
+    private bool _briefBusy;
+    private bool _aiWasEnabled;
 
     private Point _pressOrigin;
     private bool _dragging;
@@ -52,7 +59,11 @@ public sealed partial class WidgetWindow : Window
     private DateTime _currentDay = DateTime.Today;
     private Storyboard? _settingsStory;
 
-    public WidgetWindow(SettingsService settingsService, NoteStore noteStore, WeatherService weatherService)
+    public WidgetWindow(
+        SettingsService settingsService,
+        NoteStore noteStore,
+        WeatherService weatherService,
+        AiService aiService)
     {
         InitializeComponent();
 
@@ -60,6 +71,7 @@ public sealed partial class WidgetWindow : Window
         _settings = settingsService.Current;
         _noteStore = noteStore;
         _weatherService = weatherService;
+        _ai = aiService;
 
         Title = "方寸便签";
         TrySetBackdrop();
@@ -74,23 +86,42 @@ public sealed partial class WidgetWindow : Window
         _holdTimer.Interval = TimeSpan.FromMilliseconds(380);
         _holdTimer.Tick += (_, _) => OnHoldElapsed();
 
+        // 输入停下后稍等片刻再刷新 AI 提醒，避免每敲一个字都发请求
+        _briefTimer.Interval = TimeSpan.FromSeconds(4);
+        _briefTimer.Tick += (_, _) =>
+        {
+            _briefTimer.Stop();
+            _ = RefreshAiCardAsync(false);
+        };
+
         WireEvents();
         RestorePlacement();
         ApplyTheme();
+        _aiWasEnabled = _settings.AiEnabled;
         ApplySettings();
         LoadNote();
         RefreshDaily();
         RefreshClock();
         _clockTimer.Start();
+        _ = StartFirstBriefAsync();
 
         _noteStore.NoteChanged += OnExternalNoteChanged;
         _weatherService.Updated += OnWeatherUpdated;
-        Closed += (_, _) => _weatherService.Updated -= OnWeatherUpdated;
+        Closed += (_, _) =>
+        {
+            _weatherService.Updated -= OnWeatherUpdated;
+            _briefCts?.Cancel();
+            _briefTimer.Stop();
+        };
     }
 
     private void OnWeatherUpdated(object? sender, WeatherSnapshot snapshot)
     {
-        DispatcherQueue.TryEnqueue(RefreshDaily);
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            RefreshDaily();
+            _ = RefreshAiCardAsync(false);
+        });
     }
 
     /// <summary>点一下头部天气，手动联网刷新。</summary>
@@ -150,6 +181,7 @@ public sealed partial class WidgetWindow : Window
         HeaderWeather.PointerPressed += OnWeatherRefreshRequested;
         ToolTipService.SetToolTip(HeaderWeather, "点击刷新实时天气");
         BackButton.Click += (_, _) => HideSettings();
+        OpenMainButton.Click += (_, _) => App.Current.ShowMain();
         CollapseButton.Click += (_, _) => Collapse();
         HideButton.Click += (_, _) => HideToTray();
 
@@ -170,6 +202,7 @@ public sealed partial class WidgetWindow : Window
         HumiditySwitch.Toggled += (_, _) => SaveToggles();
         HoroscopeSwitch.Toggled += (_, _) => SaveToggles();
         AlmanacSwitch.Toggled += (_, _) => SaveToggles();
+        AiSwitch.Toggled += (_, _) => SaveToggles();
         AlwaysOnTopSwitch.Toggled += (_, _) => SaveToggles();
         StartupSwitch.Toggled += (_, _) => SaveToggles();
         ZodiacCombo.SelectionChanged += OnZodiacChanged;
@@ -222,6 +255,7 @@ public sealed partial class WidgetWindow : Window
         _currentText = text;
         _noteStore.SaveToday(text, this);
         UpdateSaveStatus("已保存");
+        ScheduleAiBrief();
     }
 
     private void OnExternalNoteChanged(object? sender, NoteChangedEventArgs e)
@@ -258,6 +292,7 @@ public sealed partial class WidgetWindow : Window
         {
             _currentDay = now.Date;
             RefreshDaily();
+            _ = RefreshAiCardAsync(true);
         }
     }
 
@@ -320,6 +355,88 @@ public sealed partial class WidgetWindow : Window
         AlmanacJiText.Text = info.Almanac.JiLine;
     }
 
+    // ---------------- AI 提醒 ----------------
+
+    private void OnAiCardTapped(object sender, TappedRoutedEventArgs e)
+    {
+        e.Handled = true;
+        App.Current.ShowMain(4);
+    }
+
+    /// <summary>等首次天气请求落定再生成建议，避免用「未联网」的上下文写提醒。</summary>
+    private async Task StartFirstBriefAsync()
+    {
+        for (var i = 0; i < 24 && _weatherService.Current is null; i++)
+        {
+            await Task.Delay(500);
+        }
+
+        await RefreshAiCardAsync(false);
+    }
+
+    private void ScheduleAiBrief()
+    {
+        if (!_settings.AiEnabled) return;
+        _briefTimer.Stop();
+        _briefTimer.Start();
+    }
+
+    private async Task RefreshAiCardAsync(bool force)
+    {
+        if (!_settings.AiEnabled)
+        {
+            AiCard.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        AiCard.Visibility = Visibility.Visible;
+        if (_briefBusy) return;
+
+        _briefBusy = true;
+        AiBriefText.Opacity = 0.55;
+
+        _briefCts?.Cancel();
+        _briefCts?.Dispose();
+        _briefCts = new CancellationTokenSource();
+
+        try
+        {
+            var brief = await _ai.GetBriefAsync(force, _briefCts.Token);
+            if (string.IsNullOrWhiteSpace(brief.Text))
+            {
+                AiBriefText.Text = "暂时没有可用的提醒。";
+                AiSourceText.Text = string.Empty;
+            }
+            else
+            {
+                AiBriefText.Text = brief.Text;
+                AiSourceText.Text = (brief.FromLocal ? "本地 · " : "AI · ") + brief.CreatedAt.ToString("HH:mm");
+                ToolTipService.SetToolTip(AiCard, brief.SourceText + "，点击打开主窗口的 AI 建议");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 连续刷新或窗口关闭，忽略
+        }
+        catch (Exception ex)
+        {
+            AiBriefText.Text = "AI 提醒暂不可用：" + ShortenText(ex.Message, 42);
+            AiSourceText.Text = string.Empty;
+        }
+        finally
+        {
+            AiBriefText.Opacity = 1;
+            _briefBusy = false;
+        }
+    }
+
+    private static string ShortenText(string text, int max)
+    {
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+        var clean = text.Replace("\r", " ").Replace("\n", " ").Trim();
+        return clean.Length <= max ? clean : clean[..max] + "…";
+    }
+
     private static Color WeatherAccent(string condition) => condition switch
     {
         "晴" => Color.FromArgb(0xFF, 0xC7, 0x8A, 0x2E),
@@ -367,6 +484,11 @@ public sealed partial class WidgetWindow : Window
         InfoCard.Visibility = anyInfo ? Visibility.Visible : Visibility.Collapsed;
         InfoCard.Margin = new Thickness(16, anyInfo ? 6 : 0, 16, anyInfo ? 6 : 0);
 
+        var aiOn = _settings.AiEnabled;
+        AiCard.Visibility = aiOn ? Visibility.Visible : Visibility.Collapsed;
+        if (aiOn && !_aiWasEnabled) _ = RefreshAiCardAsync(true);
+        _aiWasEnabled = aiOn;
+
         PinButton.Content = _settings.AlwaysOnTop ? "\uE840" : "\uE718";
         ToolTipService.SetToolTip(PinButton, _settings.AlwaysOnTop ? "已置顶（点击取消）" : "置顶显示");
 
@@ -412,6 +534,7 @@ public sealed partial class WidgetWindow : Window
         HumiditySwitch.IsOn = _settings.ShowHumidity;
         HoroscopeSwitch.IsOn = _settings.ShowHoroscope;
         AlmanacSwitch.IsOn = _settings.ShowAlmanac;
+        AiSwitch.IsOn = _settings.AiEnabled;
         AlwaysOnTopSwitch.IsOn = _settings.AlwaysOnTop;
         StartupSwitch.IsOn = _settings.LaunchAtStartup;
 
@@ -434,7 +557,7 @@ public sealed partial class WidgetWindow : Window
         }
         ThemeCombo.SelectedIndex = _settings.Theme switch { "light" => 1, "dark" => 2, _ => 0 };
 
-        VersionText.Text = "方寸便签 · 1.0 · " + _noteStore.NotesFolder;
+        VersionText.Text = "方寸便签 · 1.4 · " + _noteStore.NotesFolder;
         _suppressSettingsEvents = false;
     }
 
@@ -448,6 +571,7 @@ public sealed partial class WidgetWindow : Window
             s.ShowHumidity = HumiditySwitch.IsOn;
             s.ShowHoroscope = HoroscopeSwitch.IsOn;
             s.ShowAlmanac = AlmanacSwitch.IsOn;
+            s.AiEnabled = AiSwitch.IsOn;
             s.AlwaysOnTop = AlwaysOnTopSwitch.IsOn;
             s.LaunchAtStartup = StartupSwitch.IsOn;
         });

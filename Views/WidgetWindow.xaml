@@ -19,6 +19,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -107,8 +108,63 @@
                         Margin="20,2,20,0"
                         Fill="{ThemeResource HairlineBrush}" />
 
+                    <!-- AI 提醒：跟着天气、待办与笔记自动更新，点一下进主窗口 -->
+                    <Border
+                        x:Name="AiCard"
+                        Grid.Row="2"
+                        Margin="16,8,16,2"
+                        Padding="12,9,12,10"
+                        Background="{ThemeResource InfoCardBrush}"
+                        BorderBrush="{ThemeResource HairlineBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Tapped="OnAiCardTapped"
+                        Visibility="Collapsed">
+                        <StackPanel Spacing="3">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    Margin="0,0,6,0"
+                                    VerticalAlignment="Center"
+                                    FontFamily="{StaticResource SymbolFont}"
+                                    FontSize="10.5"
+                                    Foreground="{ThemeResource AccentBrush}"
+                                    Text="✦" />
+                                <TextBlock
+                                    Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    FontFamily="{StaticResource UiFont}"
+                                    FontSize="10.5"
+                                    Foreground="{ThemeResource InkFaintBrush}"
+                                    Text="AI 提醒" />
+                                <TextBlock
+                                    x:Name="AiSourceText"
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    FontFamily="{StaticResource UiFont}"
+                                    FontSize="9.5"
+                                    Foreground="{ThemeResource InkFaintBrush}"
+                                    Opacity="0.75" />
+                            </Grid>
+                            <TextBlock
+                                x:Name="AiBriefText"
+                                FontFamily="{StaticResource UiFont}"
+                                FontSize="12"
+                                LineHeight="18"
+                                TextWrapping="Wrap"
+                                MaxLines="3"
+                                TextTrimming="CharacterEllipsis"
+                                Foreground="{ThemeResource InkBrush}"
+                                Text="正在看看今天的天气和待办…" />
+                        </StackPanel>
+                    </Border>
+
                     <!-- 便签编辑区 -->
-                    <Grid Grid.Row="2" Padding="20,8,14,4" MinHeight="104">
+                    <Grid Grid.Row="3" Padding="20,8,14,4" MinHeight="96">
                         <TextBox
                             x:Name="NoteBox"
                             AcceptsReturn="True"
@@ -148,7 +204,7 @@
                     <!-- 信息卡 -->
                     <Border
                         x:Name="InfoCard"
-                        Grid.Row="3"
+                        Grid.Row="4"
                         Margin="16,6,16,6"
                         Padding="14,10"
                         Background="{ThemeResource InfoCardBrush}"
@@ -266,7 +322,7 @@
                     </Border>
 
                     <!-- 底部状态栏 -->
-                    <Grid Grid.Row="4" Padding="20,0,12,12">
+                    <Grid Grid.Row="5" Padding="20,0,12,12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -304,6 +360,11 @@
                             Grid.Column="2"
                             Orientation="Horizontal"
                             Spacing="2">
+                            <Button
+                                x:Name="OpenMainButton"
+                                Style="{StaticResource GlyphButton}"
+                                Content="&#xE8A7;"
+                                ToolTipService.ToolTip="打开主窗口" />
                             <Button
                                 x:Name="CollapseButton"
                                 Style="{StaticResource GlyphButton}"
@@ -433,7 +494,7 @@
                                 <ToggleSwitch x:Name="HoroscopeSwitch" Grid.Column="1" Style="{StaticResource MiniSwitch}" />
                             </Grid>
 
-                            <Grid Margin="0,0,0,10">
+                            <Grid Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -443,6 +504,18 @@
                                     <TextBlock Style="{StaticResource RowDesc}" Text="宜忌与农历干支" />
                                 </StackPanel>
                                 <ToggleSwitch x:Name="AlmanacSwitch" Grid.Column="1" Style="{StaticResource MiniSwitch}" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource RowTitle}" Text="AI 提醒" />
+                                    <TextBlock Style="{StaticResource RowDesc}" Text="结合天气、待办与笔记生成" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="AiSwitch" Grid.Column="1" Style="{StaticResource MiniSwitch}" />
                             </Grid>
 
                             <Rectangle Height="1" Fill="{ThemeResource HairlineBrush}" Margin="0,2,0,12" />
@@ -527,7 +600,7 @@
                                 LineHeight="17"
                                 TextWrapping="Wrap"
                                 Foreground="{ThemeResource InkFaintBrush}"
-                                Text="天气、运势、黄历为本地按日期随机生成的示例内容，无需联网。" />
+                                Text="天气来自 Open-Meteo；运势与黄历按日期生成。AI 提醒可用内置免费接口，也可在「AI 建议」页换成自己的接口。" />
 
                             <TextBlock
                                 x:Name="VersionText"
@@ -536,7 +609,7 @@
                                 FontSize="10"
                                 Foreground="{ThemeResource InkFaintBrush}"
                                 TextWrapping="Wrap"
-                                Text="方寸便签 · 1.0" />
+                                Text="方寸便签 · 1.4" />
                         </StackPanel>
                     </ScrollViewer>
 

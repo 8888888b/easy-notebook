@@ -20,8 +20,23 @@ public sealed class AppSettings
     public bool AlwaysOnTop { get; set; } = true;
     public bool LaunchAtStartup { get; set; } = false;
 
-    /// <summary>system / light / dark / liquid</summary>
+    /// <summary>system / light / dark / liquid（毛玻璃）</summary>
     public string Theme { get; set; } = "system";
+
+    /// <summary>AI 建议总开关；关闭后卡片与 AI 页都不再请求接口。</summary>
+    public bool AiEnabled { get; set; } = true;
+
+    /// <summary>builtin —— 内置免费接口；custom —— 用户自填 OpenAI 兼容接口。</summary>
+    public string AiProvider { get; set; } = "builtin";
+
+    /// <summary>自定义接口地址，例如 https://api.deepseek.com/v1 。</summary>
+    public string AiBaseUrl { get; set; } = string.Empty;
+
+    /// <summary>自定义接口密钥（明文存放在本机 settings.json）。</summary>
+    public string AiApiKey { get; set; } = string.Empty;
+
+    /// <summary>自定义模型名，例如 deepseek-chat；留空则按接口默认。</summary>
+    public string AiModel { get; set; } = string.Empty;
 
     /// <summary>毛玻璃强度：0.55 最透，1.0 完全不透明。</summary>
     public double GlassOpacity { get; set; } = 0.74;

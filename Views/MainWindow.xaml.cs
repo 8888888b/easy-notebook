@@ -1,6 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using EasyNotebook.Native;
 using EasyNotebook.Services;
@@ -31,12 +37,19 @@ public sealed partial class MainWindow : Window
     private const int PageTodayIndex = 1;
     private const int PageTodoIndex = 2;
     private const int PageHistoryIndex = 3;
+    private const int PageAiIndex = 4;
+    private const int PageWeatherIndex = 5;
+    private const int PageAppearanceIndex = 6;
+    private const int PageThemeIndex = 7;
+    private const int PageStartupIndex = 8;
+    private const int PageAboutIndex = 9;
 
     private readonly SettingsService _settingsService;
     private readonly AppSettings _settings;
     private readonly NoteStore _noteStore;
     private readonly TodoStore _todoStore;
     private readonly WeatherService _weatherService;
+    private readonly AiService _ai;
     private readonly DailyInfoService _dailyInfo = new();
 
     private readonly DispatcherTimer _saveTimer = new();
@@ -45,7 +58,14 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherTimer _glassTimer = new();
 
     private readonly List<Border> _themeTiles = new();
+    private readonly ObservableCollection<ChatBubble> _chatBubbles = new();
+    private readonly List<StoredChatMessage> _chatStore = new();
     private IReadOnlyList<NoteDigest> _history = Array.Empty<NoteDigest>();
+
+    private CancellationTokenSource? _briefCts;
+    private bool _chatBusy;
+    private bool _briefBusy;
+    private string _chatPath = string.Empty;
 
     private bool _suppressTextChanged;
     private bool _suppressSettingsEvents;
@@ -62,7 +82,8 @@ public sealed partial class MainWindow : Window
         SettingsService settingsService,
         NoteStore noteStore,
         TodoStore todoStore,
-        WeatherService weatherService)
+        WeatherService weatherService,
+        AiService aiService)
     {
         InitializeComponent();
 
@@ -71,6 +92,8 @@ public sealed partial class MainWindow : Window
         _noteStore = noteStore;
         _todoStore = todoStore;
         _weatherService = weatherService;
+        _ai = aiService;
+        _chatPath = Path.Combine(settingsService.Folder, "ai-chat.json");
 
         Title = "方寸便签";
         ExtendsContentIntoTitleBar = true;
@@ -109,6 +132,9 @@ public sealed partial class MainWindow : Window
         LoadNote();
         RenderTodos();
         LoadHistory();
+        ChatList.ItemsSource = _chatBubbles;
+        LoadChat();
+        SeedAiBrief();
         RefreshInfo();
         RefreshWeatherStatus();
         UpdateThemeTiles();
@@ -142,6 +168,8 @@ public sealed partial class MainWindow : Window
         BandSwitch.Toggled += (_, _) => SaveWindowModes();
         BandSideCombo.SelectionChanged += OnBandSideChanged;
         ZodiacCombo.SelectionChanged += OnZodiacChanged;
+        AiSwitch.Toggled += OnAiToggled;
+        AiProviderCombo.SelectionChanged += OnAiProviderChanged;
         _noteStore.NoteChanged += OnExternalNoteChanged;
         _weatherService.Updated += OnWeatherUpdated;
     }
@@ -173,15 +201,16 @@ public sealed partial class MainWindow : Window
 
         _page = page;
 
-        PageNote.Visibility = page == 0 ? Visibility.Visible : Visibility.Collapsed;
-        PageToday.Visibility = page == 1 ? Visibility.Visible : Visibility.Collapsed;
-        PageTodo.Visibility = page == 2 ? Visibility.Visible : Visibility.Collapsed;
-        PageHistory.Visibility = page == 3 ? Visibility.Visible : Visibility.Collapsed;
-        PageWeather.Visibility = page == 4 ? Visibility.Visible : Visibility.Collapsed;
-        PageAppearance.Visibility = page == 5 ? Visibility.Visible : Visibility.Collapsed;
-        PageTheme.Visibility = page == 6 ? Visibility.Visible : Visibility.Collapsed;
-        PageStartup.Visibility = page == 7 ? Visibility.Visible : Visibility.Collapsed;
-        PageAbout.Visibility = page == 8 ? Visibility.Visible : Visibility.Collapsed;
+        PageNote.Visibility = page == PageNoteIndex ? Visibility.Visible : Visibility.Collapsed;
+        PageToday.Visibility = page == PageTodayIndex ? Visibility.Visible : Visibility.Collapsed;
+        PageTodo.Visibility = page == PageTodoIndex ? Visibility.Visible : Visibility.Collapsed;
+        PageHistory.Visibility = page == PageHistoryIndex ? Visibility.Visible : Visibility.Collapsed;
+        PageAi.Visibility = page == PageAiIndex ? Visibility.Visible : Visibility.Collapsed;
+        PageWeather.Visibility = page == PageWeatherIndex ? Visibility.Visible : Visibility.Collapsed;
+        PageAppearance.Visibility = page == PageAppearanceIndex ? Visibility.Visible : Visibility.Collapsed;
+        PageTheme.Visibility = page == PageThemeIndex ? Visibility.Visible : Visibility.Collapsed;
+        PageStartup.Visibility = page == PageStartupIndex ? Visibility.Visible : Visibility.Collapsed;
+        PageAbout.Visibility = page == PageAboutIndex ? Visibility.Visible : Visibility.Collapsed;
 
         switch (page)
         {
@@ -198,10 +227,15 @@ public sealed partial class MainWindow : Window
             case PageHistoryIndex:
                 LoadHistory();
                 break;
-            case 4:
+            case PageAiIndex:
+                _ = RefreshAiBriefAsync(false);
+                ScrollChatToEnd();
+                if (_settings.AiEnabled) ChatInput.Focus(FocusState.Programmatic);
+                break;
+            case PageWeatherIndex:
                 _ = RefreshWeatherAsync(false);
                 break;
-            case 6:
+            case PageThemeIndex:
                 UpdateThemeTiles();
                 break;
         }
@@ -216,11 +250,12 @@ public sealed partial class MainWindow : Window
             1 => NavToday,
             2 => NavTodo,
             3 => NavHistory,
-            4 => NavWeather,
-            5 => NavAppearance,
-            6 => NavTheme,
-            7 => NavStartup,
-            8 => NavAbout,
+            4 => NavAi,
+            5 => NavWeather,
+            6 => NavAppearance,
+            7 => NavTheme,
+            8 => NavStartup,
+            9 => NavAbout,
             _ => NavNote
         }).IsChecked = true;
         _suppressNav = false;
@@ -430,6 +465,313 @@ public sealed partial class MainWindow : Window
         ApplyHistoryFilter();
     }
 
+    // ---------------- AI ----------------
+
+    private sealed class StoredChatMessage
+    {
+        public string Role { get; set; } = "user";
+        public string Content { get; set; } = string.Empty;
+        public DateTime Time { get; set; }
+    }
+
+    private sealed class StoredChat
+    {
+        public string Date { get; set; } = string.Empty;
+        public List<StoredChatMessage> Messages { get; set; } = new();
+    }
+
+    private static readonly JsonSerializerOptions ChatJson = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        PropertyNameCaseInsensitive = true
+    };
+
+    private void SeedAiBrief()
+    {
+        if (!_settings.AiEnabled)
+        {
+            AiBriefText.Text = "AI 建议已关闭。打开下方开关后，这里会结合天气、星座、待办和笔记生成一条建议。";
+            AiBriefMetaText.Text = string.Empty;
+            UpdateAiAvailability();
+            return;
+        }
+
+        var cached = _ai.PeekCache();
+        if (cached is not null && !string.IsNullOrWhiteSpace(cached.Text))
+        {
+            AiBriefText.Text = cached.Text;
+            AiBriefMetaText.Text = $"{cached.SourceText} · {cached.CreatedAt:HH:mm} 生成";
+        }
+
+        UpdateAiAvailability();
+    }
+
+    private async Task RefreshAiBriefAsync(bool force)
+    {
+        if (!_settings.AiEnabled)
+        {
+            AiBriefText.Text = "AI 建议已关闭。打开下方开关后，这里会结合天气、星座、待办和笔记生成一条建议。";
+            AiBriefMetaText.Text = string.Empty;
+            AiBriefRefreshButton.IsEnabled = false;
+            return;
+        }
+
+        if (_briefBusy) return;
+        _briefBusy = true;
+        AiBriefRefreshButton.IsEnabled = false;
+        AiBriefMetaText.Text = force ? "正在重新生成…" : "正在整理今天的天气、待办和笔记…";
+
+        _briefCts?.Cancel();
+        _briefCts?.Dispose();
+        _briefCts = new CancellationTokenSource();
+
+        try
+        {
+            var brief = await _ai.GetBriefAsync(force, _briefCts.Token);
+            AiBriefText.Text = brief.Text;
+            AiBriefMetaText.Text = $"{brief.SourceText} · {brief.CreatedAt:HH:mm} 生成";
+        }
+        catch (OperationCanceledException)
+        {
+            // 页面关闭或连续刷新，忽略
+        }
+        catch (Exception ex)
+        {
+            AiBriefText.Text = "生成建议时出错：" + ex.Message;
+            AiBriefMetaText.Text = string.Empty;
+        }
+        finally
+        {
+            _briefBusy = false;
+            AiBriefRefreshButton.IsEnabled = true;
+        }
+    }
+
+    private async void OnRefreshAiBrief(object sender, RoutedEventArgs e) => await RefreshAiBriefAsync(true);
+
+    private void OnAiToggled(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSettingsEvents) return;
+        var on = AiSwitch.IsOn;
+        if (on == _settings.AiEnabled) return;
+
+        _settingsService.Update(s => s.AiEnabled = on);
+        UpdateAiAvailability();
+        App.Current.ApplySettingsToWindows();
+
+        if (on)
+        {
+            _ = RefreshAiBriefAsync(false);
+        }
+        else
+        {
+            AiBriefText.Text = "AI 建议已关闭。打开上方开关后，这里会结合天气、星座、待办和笔记生成一条建议。";
+            AiBriefMetaText.Text = string.Empty;
+        }
+    }
+
+    private void OnAiProviderChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSettingsEvents) return;
+
+        var custom = AiProviderCombo.SelectedIndex == 1;
+        AiCustomPanel.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
+
+        var provider = custom ? "custom" : "builtin";
+        if (provider == _settings.AiProvider) return;
+
+        _settingsService.Update(s => s.AiProvider = provider);
+        AiTestText.Text = custom
+            ? "填好地址和密钥后点「保存并测试」。"
+            : "内置接口开箱可用，点「保存并测试」确认能通。";
+        _ = RefreshAiBriefAsync(true);
+        App.Current.ApplySettingsToWindows();
+    }
+
+    private async void OnSaveAiSettings(object sender, RoutedEventArgs e)
+    {
+        _settingsService.Update(s =>
+        {
+            s.AiProvider = AiProviderCombo.SelectedIndex == 1 ? "custom" : "builtin";
+            s.AiBaseUrl = (AiBaseUrlBox.Text ?? string.Empty).Trim();
+            s.AiApiKey = AiKeyBox.Password ?? string.Empty;
+            s.AiModel = (AiModelBox.Text ?? string.Empty).Trim();
+        });
+
+        AiTestButton.IsEnabled = false;
+        AiTestText.Text = "正在测试接口…";
+
+        var (ok, message) = await _ai.TestAsync();
+        var preview = message.Replace("\r", " ").Replace("\n", " ").Trim();
+        if (preview.Length > 48) preview = preview[..48] + "…";
+
+        AiTestText.Text = ok
+            ? $"连通正常，模型回复「{preview}」。"
+            : "没通：" + preview;
+
+        AiTestButton.IsEnabled = true;
+        if (ok) _ = RefreshAiBriefAsync(true);
+        App.Current.ApplySettingsToWindows();
+    }
+
+    private void UpdateAiAvailability()
+    {
+        var on = _settings.AiEnabled;
+        ChatInput.IsEnabled = on;
+        ChatSendButton.IsEnabled = on && !_chatBusy;
+        AiBriefRefreshButton.IsEnabled = on && !_briefBusy;
+        AiCustomPanel.Visibility = AiProviderCombo.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnChatInputKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter) return;
+        e.Handled = true;
+        _ = SendChatAsync();
+    }
+
+    private async void OnSendChat(object sender, RoutedEventArgs e) => await SendChatAsync();
+
+    private async Task SendChatAsync()
+    {
+        if (_chatBusy) return;
+        if (!_settings.AiEnabled)
+        {
+            AiTestText.Text = "AI 建议已关闭，先在上方打开开关。";
+            return;
+        }
+
+        var text = (ChatInput.Text ?? string.Empty).Trim();
+        if (text.Length == 0) return;
+
+        ChatInput.Text = string.Empty;
+        _chatBusy = true;
+        ChatSendButton.IsEnabled = false;
+
+        var now = DateTime.Now;
+        _chatStore.Add(new StoredChatMessage { Role = "user", Content = text, Time = now });
+        _chatBubbles.Add(MakeBubble(text, true, now));
+        UpdateChatEmpty();
+        SaveChat();
+
+        var thinking = MakeBubble("正在想…", false);
+        _chatBubbles.Add(thinking);
+        ScrollChatToEnd();
+
+        try
+        {
+            var history = _chatStore
+                .Select(m => new AiMessage { Role = m.Role, Content = m.Content })
+                .TakeLast(12)
+                .ToList();
+
+            var reply = (await _ai.ChatAsync(history)).Trim();
+            if (reply.Length == 0) reply = "这次没拿到回复，稍后再问一次试试。";
+
+            thinking.Text = reply;
+            _chatStore.Add(new StoredChatMessage { Role = "assistant", Content = reply, Time = DateTime.Now });
+            SaveChat();
+        }
+        catch (Exception ex)
+        {
+            thinking.Text = "这次没连上：" + ex.Message + "\n也可以在下面「AI 设置」换成自己的接口，或过一会儿再试。";
+        }
+        finally
+        {
+            _chatBusy = false;
+            ChatSendButton.IsEnabled = _settings.AiEnabled;
+            ScrollChatToEnd();
+        }
+    }
+
+    private ChatBubble MakeBubble(string text, bool isUser, DateTime? time = null)
+    {
+        var dark = IsDarkNow();
+        var accent = Root.Resources.TryGetValue("AccentBrush", out var value) && value is SolidColorBrush brush
+            ? brush.Color
+            : Color.FromArgb(0xFF, 0x4A, 0x56, 0xD6);
+
+        var bubbleColor = isUser
+            ? Color.FromArgb(0x24, accent.R, accent.G, accent.B)
+            : dark
+                ? Color.FromArgb(0xFF, 0x26, 0x28, 0x30)
+                : Color.FromArgb(0xFF, 0xF3, 0xF4, 0xF8);
+
+        var textColor = dark
+            ? Color.FromArgb(0xFF, 0xF3, 0xF4, 0xF7)
+            : Color.FromArgb(0xFF, 0x16, 0x18, 0x1D);
+
+        var stamp = (time ?? DateTime.Now).ToString("HH:mm");
+        return new ChatBubble
+        {
+            Text = text,
+            IsUser = isUser,
+            Author = isUser ? $"我 · {stamp}" : $"AI · {stamp}",
+            BubbleBrush = new SolidColorBrush(bubbleColor),
+            TextBrush = new SolidColorBrush(textColor)
+        };
+    }
+
+    private void UpdateChatEmpty()
+    {
+        if (ChatEmptyText is null) return;
+        ChatEmptyText.Visibility = _chatBubbles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ScrollChatToEnd()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            try { ChatScroll.ChangeView(null, ChatScroll.ScrollableHeight, null, true); }
+            catch { /* 布局尚未完成 */ }
+        });
+    }
+
+    private void LoadChat()
+    {
+        try
+        {
+            if (!File.Exists(_chatPath)) return;
+
+            var stored = JsonSerializer.Deserialize<StoredChat>(File.ReadAllText(_chatPath), ChatJson);
+            if (stored is null || stored.Date != DateTime.Today.ToString("yyyy-MM-dd")) return;
+
+            foreach (var message in stored.Messages.TakeLast(40))
+            {
+                if (string.IsNullOrWhiteSpace(message.Content)) continue;
+                _chatStore.Add(message);
+                _chatBubbles.Add(MakeBubble(message.Content, message.Role == "user", message.Time));
+            }
+
+            UpdateChatEmpty();
+            ScrollChatToEnd();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("ai chat load", ex);
+        }
+    }
+
+    private void SaveChat()
+    {
+        try
+        {
+            var payload = new StoredChat
+            {
+                Date = DateTime.Today.ToString("yyyy-MM-dd"),
+                Messages = _chatStore.TakeLast(60).ToList()
+            };
+            var tmp = _chatPath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(payload, ChatJson), new UTF8Encoding(false));
+            File.Move(tmp, _chatPath, true);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("ai chat save", ex);
+        }
+    }
+
     // ---------------- 今日信息 ----------------
 
     private void OnTick()
@@ -441,6 +783,14 @@ public sealed partial class MainWindow : Window
             _todoStore.Reload();
             RenderTodos();
             LoadHistory();
+
+            // 新的一天：清空对话记录，重新生成建议
+            _chatStore.Clear();
+            _chatBubbles.Clear();
+            LoadChat();
+            UpdateChatEmpty();
+            _ = RefreshAiBriefAsync(true);
+
             _ = RefreshWeatherAsync(true);
         }
     }
@@ -623,6 +973,19 @@ public sealed partial class MainWindow : Window
         }
         BandSideCombo.SelectedIndex = _settings.TaskbarBandSide == "right" ? 1 : 0;
 
+        AiSwitch.IsOn = _settings.AiEnabled;
+        if (AiProviderCombo.Items.Count == 0)
+        {
+            AiProviderCombo.Items.Add("内置免费");
+            AiProviderCombo.Items.Add("自定义接口");
+        }
+        AiProviderCombo.SelectedIndex = _settings.AiProvider == "custom" ? 1 : 0;
+        AiCustomPanel.Visibility = _settings.AiProvider == "custom" ? Visibility.Visible : Visibility.Collapsed;
+        AiBaseUrlBox.Text = _settings.AiBaseUrl;
+        AiKeyBox.Password = _settings.AiApiKey;
+        AiModelBox.Text = _settings.AiModel;
+        UpdateAiAvailability();
+
         CityBox.Text = _settings.WeatherCity;
         CityHintText.Text = string.IsNullOrEmpty(_settings.WeatherCity)
             ? "当前按公网 IP 自动定位"
@@ -753,7 +1116,7 @@ public sealed partial class MainWindow : Window
         Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
 
         // 用系统强调色画导航指示条与开关，和「设置」应用一致；
-        // 液态玻璃固定用 iOS 蓝，因为它整套配色是照着那套语言调的
+        // 毛玻璃主题固定用 iOS 蓝，因为它整套配色是照着那套语言调的
         try
         {
             var accent = _settings.Theme == "liquid"
@@ -774,7 +1137,7 @@ public sealed partial class MainWindow : Window
         // （后者在主题字典里已 StaticResource 成蓝色渐变，只覆盖 ElevationBrush 无效）。
         var noLine = new SolidColorBrush(Colors.Transparent);
         var noThickness = new Thickness(0);
-        foreach (var box in new[] { NoteBox, TodoInput })
+        foreach (var box in new[] { NoteBox, TodoInput, ChatInput })
         {
             box.Resources["TextControlElevationBorderBrush"] = noLine;
             box.Resources["TextControlElevationBorderFocusedBrush"] = noLine;
@@ -852,7 +1215,7 @@ public sealed partial class MainWindow : Window
 
         if (liquid)
         {
-            // 液态玻璃：底色是一层极淡的蓝紫渐变，透过 Acrylic 看会更像玻璃而不是白纸
+            // 毛玻璃：底色是一层极淡的蓝紫渐变，透过 Acrylic 看会更像玻璃而不是白纸
             var brush = new LinearGradientBrush
             {
                 StartPoint = new Windows.Foundation.Point(0, 0),
@@ -867,7 +1230,7 @@ public sealed partial class MainWindow : Window
             }
             else
             {
-                // 液态玻璃：极淡的蓝紫渐层，透过 Acrylic 才像玻璃而不是白纸
+                // 毛玻璃：极淡的蓝紫渐层，透过 Acrylic 才像玻璃而不是白纸
                 brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(alpha, 226, 238, 255), Offset = 0 });
                 brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(alpha, 236, 231, 255), Offset = 0.52 });
                 brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(alpha, 248, 240, 255), Offset = 1 });
@@ -943,6 +1306,7 @@ public sealed partial class MainWindow : Window
         _weatherTimer.Stop();
         _dayTimer.Stop();
         _glassTimer.Stop();
+        _briefCts?.Cancel();
         _noteStore.NoteChanged -= OnExternalNoteChanged;
         _weatherService.Updated -= OnWeatherUpdated;
         AppWindow.Closing -= OnAppWindowClosing;
@@ -954,6 +1318,7 @@ public sealed partial class MainWindow : Window
         ApplyTheme();
         RefreshInfo();
         RenderTodos();
+        if (_page == PageAiIndex && _settings.AiEnabled) _ = RefreshAiBriefAsync(false);
     }
 
     // ---------------- 按钮 ----------------

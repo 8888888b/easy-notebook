@@ -4,7 +4,7 @@
   <Package
       Name="方寸便签"
       Manufacturer="8888888b"
-      Version="1.3.0"
+      Version="1.4.0"
       UpgradeCode="A3D9F1B4-2C6E-4F58-9B0A-7E21D5C8F341"
       Scope="perMachine"
       Language="2052"

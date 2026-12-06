@@ -70,7 +70,8 @@ public sealed class DailyInfoService
     {
         var daySeed = date.Year * 10000 + date.Month * 100 + date.Day;
         var almanacRng = new Random(daySeed ^ 0x2C6B);
-        var horoscopeRng = new Random(daySeed ^ (zodiacName.GetHashCode() & 0x7FFFFFFF));
+        // 不能用 string.GetHashCode()：.NET 每次进程启动都会换种子，同一天重启会变成另一条运势
+        var horoscopeRng = new Random(daySeed ^ StableHash(zodiacName));
 
         var weather = live != null ? FromSnapshot(live) : BuildWeather(date, new Random(daySeed ^ 0x5A17));
         var horoscope = BuildHoroscope(zodiacName, horoscopeRng);
@@ -174,6 +175,22 @@ public sealed class DailyInfoService
             YiText = string.Join(" · ", yi),
             JiText = string.Join(" · ", ji)
         };
+    }
+
+    /// <summary>
+    /// 跨进程稳定的字符串哈希（FNV-1a）。
+    /// string.GetHashCode() 在 .NET 里每次进程启动都会换随机种子，
+    /// 直接用它播种会让同一天的运势在重启后变另一条。
+    /// </summary>
+    private static int StableHash(string text)
+    {
+        var hash = 2166136261u;
+        foreach (var c in text)
+        {
+            hash ^= c;
+            hash *= 16777619u;
+        }
+        return (int)(hash & 0x7FFFFFFF);
     }
 
     public static string SymbolOf(string zodiac) => zodiac switch

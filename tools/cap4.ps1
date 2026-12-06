@@ -195,10 +195,10 @@ $p = Start-Process -FilePath $App -PassThru
 Start-Sleep -Seconds $Wait
 $p.Refresh()
 
-# 通过任务栏小条右键唤出主窗口（不依赖首次运行逻辑）
+# 通过全局热键 Ctrl+Alt+M 唤出主窗口
 for ($i = 0; $i -lt 3; $i++) {
-    [U]::ClickAbs(150, 2115, $true)
-    Start-Sleep -Milliseconds 1500
+    [U]::HotkeyCtrlAlt("M")
+    Start-Sleep -Milliseconds 1800
     [U]::FindLargest([uint32]$p.Id)
     if ([U]::MainArea -gt 900000) { break }
 }
@@ -274,6 +274,6 @@ foreach ($step in ($Steps -split ';')) {
     "step$index=$cmd"
 }
 
-[U]::Snap(0, 2040, 900, 120, "${Prefix}-taskbar.png") | Out-Null
-[U]::Snap(3200, 1280, 640, 820, "${Prefix}-widget.png") | Out-Null
+[U]::Snap(0, 1370, 900, 70, "${Prefix}-taskbar.png") | Out-Null
+[U]::Snap(0, 0, 2560, 1440, "${Prefix}-widget.png") | Out-Null
 "done"

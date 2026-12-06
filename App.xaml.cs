@@ -16,6 +16,7 @@ public partial class App : Application
     public NoteStore NoteStore { get; private set; } = null!;
     public TodoStore TodoStore { get; private set; } = null!;
     public WeatherService Weather { get; private set; } = null!;
+    public AiService Ai { get; private set; } = null!;
     public WidgetWindow Widget { get; private set; } = null!;
     public MainWindow? Main { get; private set; }
     public TaskbarBandWindow? Band { get; private set; }
@@ -54,7 +55,7 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// 液态玻璃：把 Theme.xaml 那一格直接换成 ThemeLiquid.xaml（键名完全一致）。
+    /// 毛玻璃主题：把 Theme.xaml 那一格直接换成 ThemeLiquid.xaml（键名完全一致）。
     /// 不能靠「追加后再覆盖」—— 合并字典里同名键的优先级不保证，实测追加无效。
     /// 另外必须等 Application 初始化完成后再动 Resources：在 App 构造函数里访问会抛
     /// COMException 0x8000FFFF，主题会静默不生效。
@@ -97,13 +98,14 @@ public partial class App : Application
             NoteStore = new NoteStore(SettingsService.Folder);
             TodoStore = new TodoStore(SettingsService.Folder);
             Weather = new WeatherService(SettingsService);
+            Ai = new AiService(SettingsService, NoteStore, TodoStore, Weather);
 
             if (_presetTheme == "liquid")
             {
                 ApplyLiquidPalette();
             }
 
-            Widget = new WidgetWindow(SettingsService, NoteStore, Weather);
+            Widget = new WidgetWindow(SettingsService, NoteStore, Weather, Ai);
             InstallWindowHook();
             CreateTrayIcon();
             CreateBand();
@@ -120,7 +122,7 @@ public partial class App : Application
 
             SingleInstance.Initialize(() =>
             {
-                Widget.DispatcherQueue.TryEnqueue(ShowMain);
+                Widget.DispatcherQueue.TryEnqueue(() => ShowMain());
             });
 
             if (SettingsService.Current.ShowDesktopWidget && SettingsService.Current.ShowOnStart)
@@ -145,15 +147,17 @@ public partial class App : Application
 
     // ---------------- 窗口管理 ----------------
 
-    public void ShowMain()
+    /// <summary>打开主窗口；page 传 0..9 时顺带切到那一页，-1 表示保持当前页。</summary>
+    public void ShowMain(int page = -1)
     {
         if (Main == null)
         {
-            Main = new MainWindow(SettingsService, NoteStore, TodoStore, Weather);
+            Main = new MainWindow(SettingsService, NoteStore, TodoStore, Weather, Ai);
             Main.AppWindow.Closing += OnMainClosing;
         }
 
         Main.ShowMain();
+        if (page >= 0) Main.GoToPage(page);
     }
 
     private void OnMainClosing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs args)

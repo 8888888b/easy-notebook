@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!--
-        液态玻璃（Liquid Glass）主题。
+        毛玻璃（Glass）主题，内部键名沿用 "liquid" 以兼容旧配置。
         App 启动时若 settings.Theme == "liquid"，会用本文件替换 Styles/Theme.xaml，
         因此这里必须提供与 Theme.xaml 完全一致的资源键。
         配色思路：更透的白色底 + 白色高光描边 + 更黑的正文，配合窗口 Acrylic 实时模糊。
