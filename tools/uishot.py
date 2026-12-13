@@ -158,9 +158,16 @@ def click(x, y):
 
 def hotkey_main():
     for vk in (0x11, 0x12, 0x4D):
-        user32.keybd_event(vk, 0, 0, 0)
+        user32.keybd_event(vk, user32.MapVirtualKeyW(vk, 0), 0, 0)
     for vk in (0x4D, 0x12, 0x11):
-        user32.keybd_event(vk, 0, 2, 0)
+        user32.keybd_event(vk, user32.MapVirtualKeyW(vk, 0), 2, 0)
+
+
+def hotkey_ctrl_j():
+    for vk in (0x11, 0x4A):
+        user32.keybd_event(vk, user32.MapVirtualKeyW(vk, 0), 0, 0)
+    for vk in (0x4A, 0x11):
+        user32.keybd_event(vk, user32.MapVirtualKeyW(vk, 0), 2, 0)
 
 
 class KEYBDINPUT(ctypes.Structure):
@@ -197,9 +204,17 @@ def send_vk(vk, shift=False):
 
 def type_text(text):
     for ch in text:
+        if ord(ch) > 0x7E:
+            # 中文等字符 VkKeyScanW 拿不到键位，直接以 UNICODE 扫描码注入
+            send_unicode(ch)
+            time.sleep(0.03)
+            continue
         packed = user32.VkKeyScanW(ord(ch)) & 0xFFFF
-        vk = packed & 0xFF
-        send_vk(vk, bool((packed >> 8) & 1))
+        if packed == 0xFFFF:
+            send_unicode(ch)
+        else:
+            vk = packed & 0xFF
+            send_vk(vk, bool((packed >> 8) & 1))
         time.sleep(0.03)
 
 
@@ -327,6 +342,10 @@ def main():
                 print("input box", pair, "click y", yy)
             else:
                 print("input box not found")
+        elif cmd == "ctrlj":
+            force_foreground(hwnd)
+            time.sleep(0.2)
+            hotkey_ctrl_j()
         elif cmd == "type":
             force_foreground(hwnd)
             time.sleep(0.2)

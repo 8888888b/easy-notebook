@@ -57,6 +57,7 @@
 
             <SolidColorBrush x:Key="SettingsPageBgBrush" Color="#5CF7FAFF" />
             <SolidColorBrush x:Key="SettingsCardBgBrush" Color="#A6FFFFFF" />
+            <SolidColorBrush x:Key="PaletteBgBrush" Color="#FAFBFCFF" />
             <SolidColorBrush x:Key="SettingsCardStrokeBrush" Color="#D9FFFFFF" />
             <SolidColorBrush x:Key="SettingsDividerBrush" Color="#1A0A0F1A" />
             <SolidColorBrush x:Key="ControlBgBrush" Color="#B3FFFFFF" />
@@ -111,6 +112,7 @@
 
             <SolidColorBrush x:Key="SettingsPageBgBrush" Color="#7A0C0E14" />
             <SolidColorBrush x:Key="SettingsCardBgBrush" Color="#591B1E26" />
+            <SolidColorBrush x:Key="PaletteBgBrush" Color="#F51A1D26" />
             <SolidColorBrush x:Key="SettingsCardStrokeBrush" Color="#40FFFFFF" />
             <SolidColorBrush x:Key="SettingsDividerBrush" Color="#1FFFFFFF" />
             <SolidColorBrush x:Key="ControlBgBrush" Color="#14FFFFFF" />

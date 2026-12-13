@@ -8,11 +8,21 @@
     xmlns:local="using:EasyNotebook.Views"
     mc:Ignorable="d">
 
-    <Grid x:Name="Root" Background="{ThemeResource SettingsPageBgBrush}">
+    <Grid
+        x:Name="Root"
+        Background="{ThemeResource SettingsPageBgBrush}"
+        KeyboardAcceleratorPlacementMode="Hidden">
         <Grid.Resources>
             <local:DoneToOpacityConverter x:Key="DoneToOpacity" />
             <local:TruthyToVisibilityConverter x:Key="TruthyToVisibility" />
         </Grid.Resources>
+
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator
+                Key="J"
+                Invoked="OnPaletteAccelerator"
+                Modifiers="Control" />
+        </Grid.KeyboardAccelerators>
 
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -196,7 +206,7 @@
                                     FontSize="13"
                                     Foreground="{ThemeResource TextPrimaryBrush}"
                                     Text="✦" />
-                                <TextBlock Style="{StaticResource NavItemText}" Text="AI 建议" />
+                                <TextBlock Style="{StaticResource NavItemText}" Text="AI 助手" />
                             </StackPanel>
                         </RadioButton>
 
@@ -282,6 +292,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <Button
                             Grid.Column="0"
@@ -304,6 +315,23 @@
                             Style="{StaticResource SettingButton}"
                             Click="OnToggleBand"
                             Content="小条" />
+                        <Button
+                            Grid.Column="3"
+                            Padding="0,6"
+                            HorizontalAlignment="Stretch"
+                            Click="OnOpenPalette"
+                            Style="{StaticResource SettingButton}"
+                            ToolTipService.ToolTip="AI 命令面板（Ctrl+J）">
+                            <StackPanel HorizontalAlignment="Center" Orientation="Horizontal" Spacing="3">
+                                <TextBlock
+                                    VerticalAlignment="Center"
+                                    FontFamily="{StaticResource SymbolFont}"
+                                    FontSize="10"
+                                    Foreground="{ThemeResource AccentBrush}"
+                                    Text="✦" />
+                                <TextBlock VerticalAlignment="Center" Text="AI" />
+                            </StackPanel>
+                        </Button>
                     </Grid>
 
                     <Button
@@ -318,7 +346,7 @@
                             FontFamily="{StaticResource UiFont}"
                             FontSize="11"
                             Foreground="{ThemeResource TextTertiaryBrush}"
-                            Text="v1.5 · 本地存储 · 开源" />
+                            Text="v1.9.9 pre · 本地存储 · 开源" />
                     </Button>
                 </StackPanel>
             </Grid>
@@ -333,11 +361,12 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <StackPanel>
                         <TextBlock Style="{StaticResource PageTitle}" Text="便签" />
-                        <TextBlock Style="{StaticResource PageSubtitle}" Text="随手记下今天的事，停止输入后自动保存。" />
+                        <TextBlock Style="{StaticResource PageSubtitle}" Text="随手记下今天的事，停止输入后自动保存；写乱了可以让 AI 归置成要点与待办。" />
                     </StackPanel>
 
                     <Border
@@ -356,6 +385,7 @@
                             <Grid Padding="16,14,16,4">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
@@ -377,7 +407,26 @@
                                     VerticalAlignment="Center"
                                     Style="{StaticResource SettingDesc}" />
                                 <Button
+                                    x:Name="AiOrganizeButton"
                                     Grid.Column="2"
+                                    Margin="0,0,8,0"
+                                    Padding="10,4"
+                                    VerticalAlignment="Center"
+                                    Click="OnOrganizeNote"
+                                    Style="{StaticResource SettingButton}"
+                                    ToolTipService.ToolTip="让 AI 把今天写的内容整理成要点与待办">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            FontFamily="{StaticResource SymbolFont}"
+                                            FontSize="12"
+                                            Foreground="{ThemeResource AccentBrush}"
+                                            Text="✦" />
+                                        <TextBlock VerticalAlignment="Center" Text="归置" />
+                                    </StackPanel>
+                                </Button>
+                                <Button
+                                    Grid.Column="3"
                                     Padding="10,4"
                                     VerticalAlignment="Center"
                                     Style="{StaticResource SettingButton}"
@@ -465,6 +514,239 @@
                             </Grid>
                         </Grid>
                     </Border>
+
+                    <!-- AI 归置结果：摘要 / 心情 / 要点 / 待办 / 灵感 -->
+                    <Border
+                        x:Name="AiOrganizeCard"
+                        Grid.Row="2"
+                        Margin="0,12,0,0"
+                        Visibility="Collapsed"
+                        Style="{StaticResource SettingsCard}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Grid Padding="16,12,12,0" ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    VerticalAlignment="Center"
+                                    FontFamily="{StaticResource SymbolFont}"
+                                    FontSize="13"
+                                    Foreground="{ThemeResource AccentBrush}"
+                                    Text="✦" />
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Style="{StaticResource SettingTitle}" Text="AI 归置" />
+                                    <TextBlock
+                                        x:Name="AiOrganizeMeta"
+                                        Style="{StaticResource SettingDesc}"
+                                        Margin="0"
+                                        Text="正在读今天的便签…" />
+                                </StackPanel>
+                                <Button
+                                    x:Name="AiOrganizeAgainButton"
+                                    Grid.Column="2"
+                                    Style="{StaticResource SettingButton}"
+                                    Click="OnOrganizeNote"
+                                    Content="重新归置" />
+                                <Button
+                                    Grid.Column="3"
+                                    Margin="8,0,0,0"
+                                    Style="{StaticResource SettingButton}"
+                                    Click="OnCloseOrganize"
+                                    Content="收起" />
+                            </Grid>
+
+                            <Border
+                                Grid.Row="1"
+                                Margin="0,10,0,0"
+                                Style="{StaticResource SettingDivider}" />
+
+                            <ScrollViewer
+                                Grid.Row="2"
+                                MaxHeight="252"
+                                Padding="16,10,16,2"
+                                VerticalScrollBarVisibility="Auto"
+                                VerticalScrollMode="Auto">
+                                <StackPanel Spacing="9">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border
+                                            VerticalAlignment="Top"
+                                            Padding="8,3"
+                                            Background="{ThemeResource ChipBrush}"
+                                            CornerRadius="8">
+                                            <TextBlock
+                                                x:Name="AiMoodText"
+                                                FontFamily="{StaticResource UiFont}"
+                                                FontSize="11"
+                                                Foreground="{ThemeResource TextSecondaryBrush}"
+                                                Text="心情 · 平静" />
+                                        </Border>
+                                        <TextBlock
+                                            x:Name="AiOrganizeSummary"
+                                            Grid.Column="1"
+                                            FontFamily="{StaticResource UiFont}"
+                                            FontSize="13.5"
+                                            LineHeight="21"
+                                            TextWrapping="Wrap"
+                                            Foreground="{ThemeResource TextPrimaryBrush}"
+                                            Text="—" />
+                                    </Grid>
+
+                                    <StackPanel x:Name="AiPointsPanel" Visibility="Collapsed" Spacing="2">
+                                        <TextBlock
+                                            Style="{StaticResource SettingDesc}"
+                                            Margin="0,0,0,2"
+                                            Text="要点" />
+                                        <ItemsControl x:Name="AiPointsList">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,1" ColumnSpacing="7">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock
+                                                            VerticalAlignment="Top"
+                                                            FontFamily="{StaticResource UiFont}"
+                                                            FontSize="12"
+                                                            Foreground="{ThemeResource AccentBrush}"
+                                                            Text="·" />
+                                                        <TextBlock
+                                                            Grid.Column="1"
+                                                            FontFamily="{StaticResource UiFont}"
+                                                            FontSize="12.5"
+                                                            LineHeight="19"
+                                                            TextWrapping="Wrap"
+                                                            Foreground="{ThemeResource TextSecondaryBrush}"
+                                                            Text="{Binding}" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="AiTodoPanel" Visibility="Collapsed" Spacing="3">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource SettingDesc}"
+                                                Margin="0"
+                                                Text="建议加进今天待办" />
+                                            <Button
+                                                x:Name="AiAddTodosButton"
+                                                Grid.Column="1"
+                                                Padding="9,3"
+                                                Click="OnAddOrganizedTodos"
+                                                Content="全部加入"
+                                                FontSize="11.5"
+                                                Style="{StaticResource SettingButton}" />
+                                        </Grid>
+                                        <ItemsControl x:Name="AiTodoList">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <CheckBox
+                                                        MinWidth="0"
+                                                        Margin="0,-4,0,-2"
+                                                        IsChecked="{Binding Checked, Mode=TwoWay}">
+                                                        <TextBlock
+                                                            FontFamily="{StaticResource UiFont}"
+                                                            FontSize="12.5"
+                                                            LineHeight="19"
+                                                            TextWrapping="Wrap"
+                                                            Foreground="{ThemeResource TextSecondaryBrush}"
+                                                            Text="{Binding DisplayText}" />
+                                                    </CheckBox>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="AiSparkPanel" Visibility="Collapsed" Spacing="2">
+                                        <TextBlock
+                                            Style="{StaticResource SettingDesc}"
+                                            Margin="0,0,0,2"
+                                            Text="灵感" />
+                                        <ItemsControl x:Name="AiSparkList">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,1" ColumnSpacing="7">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock
+                                                            VerticalAlignment="Top"
+                                                            FontFamily="{StaticResource SymbolFont}"
+                                                            FontSize="9"
+                                                            Foreground="{ThemeResource StarBrush}"
+                                                            Text="✧" />
+                                                        <TextBlock
+                                                            Grid.Column="1"
+                                                            FontFamily="{StaticResource UiFont}"
+                                                            FontSize="12.5"
+                                                            LineHeight="19"
+                                                            TextWrapping="Wrap"
+                                                            Foreground="{ThemeResource TextSecondaryBrush}"
+                                                            Text="{Binding}" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+
+                            <Border
+                                Grid.Row="3"
+                                Margin="0,8,0,0"
+                                Style="{StaticResource SettingDivider}" />
+
+                            <Grid
+                                Grid.Row="4"
+                                Padding="16,8,16,10"
+                                ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    x:Name="AiOrganizeStatus"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource SettingDesc}"
+                                    Margin="0"
+                                    TextWrapping="Wrap" />
+                                <Button
+                                    Grid.Column="1"
+                                    Style="{StaticResource SettingButton}"
+                                    Click="OnAppendOrganized"
+                                    Content="追加到便签" />
+                                <Button
+                                    Grid.Column="2"
+                                    Style="{StaticResource SettingButton}"
+                                    Click="OnReplaceNoteWithOrganized"
+                                    Content="替换便签" />
+                            </Grid>
+                        </Grid>
+                    </Border>
                 </Grid>
 
                 <!-- ===== 今日 ===== -->
@@ -548,8 +830,113 @@
                             </StackPanel>
                         </Border>
 
-                        <TextBlock x:Name="TodayZodiacHeader" Style="{StaticResource SectionHeader}" Text="星座运势" />
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="AI 今日计划" />
 
+                        <Border x:Name="AgendaCard" Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                                <Grid Padding="16,13,12,0" ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            FontFamily="{StaticResource SymbolFont}"
+                                            FontSize="13"
+                                            Foreground="{ThemeResource AccentBrush}"
+                                            Text="✦" />
+                                        <TextBlock
+                                            x:Name="AgendaHeadline"
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource SettingTitle}"
+                                            TextWrapping="Wrap"
+                                            Text="正在按待办和天气排今天的时间…" />
+                                    </StackPanel>
+                                    <Button
+                                        x:Name="AgendaRefreshButton"
+                                        Grid.Column="1"
+                                        Style="{StaticResource SettingButton}"
+                                        Click="OnRefreshAgenda"
+                                        Content="重新规划" />
+                                </Grid>
+
+                                <ItemsControl x:Name="AgendaList" Margin="10,6,10,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid
+                                                MinHeight="38"
+                                                Padding="6,3"
+                                                ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock
+                                                    MinWidth="92"
+                                                    VerticalAlignment="Center"
+                                                    FontFamily="{StaticResource UiFont}"
+                                                    FontSize="11.5"
+                                                    Foreground="{ThemeResource TextTertiaryBrush}"
+                                                    Text="{Binding Time}" />
+                                                <StackPanel
+                                                    Grid.Column="1"
+                                                    VerticalAlignment="Center"
+                                                    Orientation="Horizontal"
+                                                    Spacing="6">
+                                                    <Border
+                                                        VerticalAlignment="Center"
+                                                        Padding="6,1"
+                                                        Background="{ThemeResource ChipBrush}"
+                                                        CornerRadius="6">
+                                                        <TextBlock
+                                                            FontFamily="{StaticResource UiFont}"
+                                                            FontSize="10"
+                                                            Foreground="{ThemeResource TextSecondaryBrush}"
+                                                            Text="{Binding Kind}" />
+                                                    </Border>
+                                                    <TextBlock
+                                                        VerticalAlignment="Center"
+                                                        FontFamily="{StaticResource UiFont}"
+                                                        FontSize="13"
+                                                        Opacity="{Binding Done, Converter={StaticResource DoneToOpacity}}"
+                                                        TextWrapping="Wrap"
+                                                        Foreground="{ThemeResource TextPrimaryBrush}"
+                                                        Text="{Binding Text}" />
+                                                </StackPanel>
+                                                <CheckBox
+                                                    Grid.Column="2"
+                                                    MinWidth="0"
+                                                    Margin="0,-6,0,-6"
+                                                    VerticalAlignment="Center"
+                                                    Checked="OnAgendaChecked"
+                                                    IsChecked="{Binding Done, Mode=OneWay}"
+                                                    Unchecked="OnAgendaChecked" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <TextBlock
+                                    x:Name="AgendaEmptyText"
+                                    Margin="16,10,16,4"
+                                    Style="{StaticResource SettingDesc}"
+                                    Visibility="Collapsed"
+                                    Text="还没有排上计划，点「重新规划」让 AI 按待办排一遍。" />
+
+                                <TextBlock
+                                    x:Name="AgendaMeta"
+                                    Margin="16,6,16,12"
+                                    FontFamily="{StaticResource UiFont}"
+                                    FontSize="11"
+                                    TextWrapping="Wrap"
+                                    Foreground="{ThemeResource TextTertiaryBrush}"
+                                    Text="按待办优先级与当前时间自动排列。" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock x:Name="TodayZodiacHeader" Style="{StaticResource SectionHeader}" Text="星座运势" />
                         <Border x:Name="TodayZodiacCard" Style="{StaticResource SettingsCard}">
                             <Grid Style="{StaticResource SettingRow}">
                                 <Grid.ColumnDefinitions>
@@ -631,12 +1018,13 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
                     <StackPanel>
                         <TextBlock Style="{StaticResource PageTitle}" Text="待办" />
-                        <TextBlock Style="{StaticResource PageSubtitle}" Text="今天的清单，勾掉一项就少一项；开头写 ! 标为重要、!! 标为紧急，会自动排到前面。" />
+                        <TextBlock Style="{StaticResource PageSubtitle}" Text="勾掉一项就少一项；开头写 ! 标为重要、!! 标为紧急。拿不准怎么动手的，让 AI 拆成几步。" />
                     </StackPanel>
 
                     <Border
@@ -666,8 +1054,73 @@
                         </Grid>
                     </Border>
 
+                    <!-- AI 拆解：把一条待办拆成能立刻动手的几步 -->
                     <Border
+                        x:Name="TodoBreakCard"
                         Grid.Row="2"
+                        Margin="0,12,0,0"
+                        Visibility="Collapsed"
+                        Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <Grid Padding="16,12,12,0" ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    VerticalAlignment="Center"
+                                    FontFamily="{StaticResource SymbolFont}"
+                                    FontSize="13"
+                                    Foreground="{ThemeResource AccentBrush}"
+                                    Text="✦" />
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Style="{StaticResource SettingTitle}" Text="AI 拆解" />
+                                    <TextBlock
+                                        x:Name="TodoBreakTask"
+                                        Style="{StaticResource SettingDesc}"
+                                        Margin="0"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Button
+                                    x:Name="TodoBreakAddButton"
+                                    Grid.Column="2"
+                                    Style="{StaticResource SettingButton}"
+                                    Click="OnAddBreakdownSteps"
+                                    Content="加入待办" />
+                                <Button
+                                    Grid.Column="3"
+                                    Margin="8,0,0,0"
+                                    Style="{StaticResource SettingButton}"
+                                    Click="OnCloseBreakdown"
+                                    Content="收起" />
+                            </Grid>
+
+                            <Border Style="{StaticResource SettingDivider}" Margin="0,10,0,0" />
+
+                            <ItemsControl x:Name="TodoBreakList" Margin="16,8,16,12">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <CheckBox
+                                            MinWidth="0"
+                                            Margin="0,-2"
+                                            IsChecked="{Binding Checked, Mode=TwoWay}">
+                                            <TextBlock
+                                                FontFamily="{StaticResource UiFont}"
+                                                FontSize="13"
+                                                TextWrapping="Wrap"
+                                                Foreground="{ThemeResource TextSecondaryBrush}"
+                                                Text="{Binding Text}" />
+                                        </CheckBox>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <Border
+                        Grid.Row="3"
                         Margin="0,12,0,0"
                         Style="{StaticResource SettingsCard}">
                         <Grid>
@@ -689,6 +1142,7 @@
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
@@ -727,6 +1181,19 @@
                                                     Padding="0"
                                                     Background="Transparent"
                                                     BorderThickness="0"
+                                                    Click="OnBreakdownTodo"
+                                                    Content="✦"
+                                                    FontFamily="{StaticResource SymbolFont}"
+                                                    FontSize="11"
+                                                    Foreground="{ThemeResource AccentBrush}"
+                                                    ToolTipService.ToolTip="让 AI 把这条拆成几步" />
+                                                <Button
+                                                    Grid.Column="3"
+                                                    Width="28"
+                                                    Height="28"
+                                                    Padding="0"
+                                                    Background="Transparent"
+                                                    BorderThickness="0"
                                                     Click="OnCycleTodoPriority"
                                                     Content="&#xE7C1;"
                                                     FontFamily="{StaticResource GlyphFont}"
@@ -734,7 +1201,7 @@
                                                     Foreground="{ThemeResource TextTertiaryBrush}"
                                                     ToolTipService.ToolTip="切换优先级：普通 / 重要 / 紧急" />
                                                 <Button
-                                                    Grid.Column="3"
+                                                    Grid.Column="4"
                                                     Width="28"
                                                     Height="28"
                                                     Padding="0"
@@ -802,6 +1269,7 @@
                     Margin="0,2,0,10">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
@@ -815,7 +1283,7 @@
                             <TextBlock
                                 x:Name="HistoryCountText"
                                 Style="{StaticResource PageSubtitle}"
-                                Text="按天保存的笔记都在这里。" />
+                                Text="按天保存的笔记都在这里。想不起来在哪天写的，就直接问一句。" />
                         </StackPanel>
                         <Button
                             Grid.Column="1"
@@ -825,7 +1293,133 @@
                             Content="打开文件夹" />
                     </Grid>
 
-                    <Grid Grid.Row="1" Margin="0,18,0,0" ColumnSpacing="12">
+                    <!-- AI 语义检索：问一句话，翻遍所有历史笔记 -->
+                    <Border
+                        Grid.Row="1"
+                        Margin="0,14,0,0"
+                        Padding="12,10"
+                        Style="{StaticResource SettingsCard}">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox
+                                    x:Name="HistoryAskBox"
+                                    VerticalAlignment="Center"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    FontFamily="{StaticResource UiFont}"
+                                    FontSize="13.5"
+                                    KeyDown="OnHistoryAskKeyDown"
+                                    PlaceholderText="问一句：上次记的那个书单是什么？" />
+                                <Button
+                                    x:Name="HistoryAskButton"
+                                    Grid.Column="1"
+                                    Style="{StaticResource SettingButton}"
+                                    Click="OnAskHistory"
+                                    Content="AI 检索" />
+                                <Button
+                                    Grid.Column="2"
+                                    Style="{StaticResource SettingButton}"
+                                    Click="OnClearHistoryAsk"
+                                    Content="清除" />
+                            </Grid>
+
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Button
+                                    Padding="9,3"
+                                    Background="{ThemeResource ChipBrush}"
+                                    BorderThickness="0"
+                                    Click="OnHistoryAskChip"
+                                    Content="上次提到的书单"
+                                    CornerRadius="8"
+                                    FontFamily="{StaticResource UiFont}"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource TextTertiaryBrush}"
+                                    Tag="上次提到的书单是什么？" />
+                                <Button
+                                    Padding="9,3"
+                                    Background="{ThemeResource ChipBrush}"
+                                    BorderThickness="0"
+                                    Click="OnHistoryAskChip"
+                                    Content="关于工作"
+                                    CornerRadius="8"
+                                    FontFamily="{StaticResource UiFont}"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource TextTertiaryBrush}"
+                                    Tag="关于工作，我最近记了些什么？" />
+                                <Button
+                                    Padding="9,3"
+                                    Background="{ThemeResource ChipBrush}"
+                                    BorderThickness="0"
+                                    Click="OnHistoryAskChip"
+                                    Content="最近在烦什么"
+                                    CornerRadius="8"
+                                    FontFamily="{StaticResource UiFont}"
+                                    FontSize="11"
+                                    Foreground="{ThemeResource TextTertiaryBrush}"
+                                    Tag="最近在烦什么？" />
+                            </StackPanel>
+
+                            <Border
+                                x:Name="HistoryAnswerDivider"
+                                Style="{StaticResource SettingDivider}"
+                                Margin="0"
+                                Visibility="Collapsed" />
+
+                            <StackPanel
+                                x:Name="HistoryAnswerBody"
+                                Spacing="7"
+                                Visibility="Collapsed">
+                                <TextBlock
+                                    x:Name="HistoryAnswerText"
+                                    FontFamily="{StaticResource UiFont}"
+                                    FontSize="13"
+                                    LineHeight="22"
+                                    TextWrapping="Wrap"
+                                    IsTextSelectionEnabled="True"
+                                    Foreground="{ThemeResource TextPrimaryBrush}" />
+                                <ScrollViewer
+                                    HorizontalScrollBarVisibility="Auto"
+                                    HorizontalScrollMode="Auto"
+                                    VerticalScrollMode="Disabled">
+                                    <ItemsControl x:Name="HistoryHitList">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" Spacing="6" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button
+                                                    Padding="10,4"
+                                                    Background="{ThemeResource ChipBrush}"
+                                                    BorderThickness="0"
+                                                    Click="OnHistoryHitClick"
+                                                    Content="{Binding DateText}"
+                                                    CornerRadius="8"
+                                                    FontFamily="{StaticResource UiFont}"
+                                                    FontSize="11.5"
+                                                    Foreground="{ThemeResource TextSecondaryBrush}"
+                                                    ToolTipService.ToolTip="{Binding Snippet}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                                <TextBlock
+                                    x:Name="HistoryAnswerMeta"
+                                    FontFamily="{StaticResource UiFont}"
+                                    FontSize="11"
+                                    TextWrapping="Wrap"
+                                    Foreground="{ThemeResource TextTertiaryBrush}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid Grid.Row="2" Margin="0,12,0,0" ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="268" />
                             <ColumnDefinition Width="*" />
@@ -941,8 +1535,8 @@
                     VerticalScrollBarVisibility="Auto"
                     VerticalScrollMode="Auto">
                     <StackPanel Margin="0,2,0,24">
-                        <TextBlock Style="{StaticResource PageTitle}" Text="AI 建议" />
-                        <TextBlock Style="{StaticResource PageSubtitle}" Text="把天气、星座、运势和今天的笔记交给 AI，换回一条真正用得上的提醒；也可以直接聊两句。" />
+                        <TextBlock Style="{StaticResource PageTitle}" Text="AI 助手" />
+                        <TextBlock Style="{StaticResource PageSubtitle}" Text="把天气、待办和笔记交给 AI：给一条今天的提醒、排一份今日计划、写一份本周复盘，也能直接聊两句。" />
 
                         <TextBlock Style="{StaticResource SectionHeader}" Text="今日综合建议" />
 
@@ -996,6 +1590,151 @@
 
                                 <TextBlock
                                     x:Name="AiBriefMetaText"
+                                    Margin="16,2,16,14"
+                                    FontFamily="{StaticResource UiFont}"
+                                    FontSize="11"
+                                    TextWrapping="Wrap"
+                                    Foreground="{ThemeResource TextTertiaryBrush}" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="本周复盘" />
+
+                        <Border x:Name="WeekCard" Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                                <Grid Padding="16,14,12,0" ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        Margin="0,0,7,0"
+                                        VerticalAlignment="Center"
+                                        FontFamily="{StaticResource SymbolFont}"
+                                        FontSize="13"
+                                        Foreground="{ThemeResource AccentBrush}"
+                                        Text="✦" />
+                                    <TextBlock
+                                        x:Name="WeekHeadline"
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource SettingTitle}"
+                                        TextWrapping="Wrap"
+                                        Text="最近 7 天" />
+                                    <Button
+                                        x:Name="WeekInsertButton"
+                                        Grid.Column="2"
+                                        Margin="0,0,8,0"
+                                        Style="{StaticResource SettingButton}"
+                                        Click="OnInsertWeekToNote"
+                                        Content="写进便签" />
+                                    <Button
+                                        x:Name="WeekRefreshButton"
+                                        Grid.Column="3"
+                                        Style="{StaticResource SettingButton}"
+                                        Click="OnRefreshWeek"
+                                        Content="重新生成" />
+                                </Grid>
+
+                                <Grid Margin="16,14,16,0" ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="1">
+                                        <TextBlock
+                                            x:Name="WeekStatDays"
+                                            FontFamily="{StaticResource DisplayFont}"
+                                            FontSize="20"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource TextPrimaryBrush}"
+                                            Text="—" />
+                                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="写作天数" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="1">
+                                        <TextBlock
+                                            x:Name="WeekStatWords"
+                                            FontFamily="{StaticResource DisplayFont}"
+                                            FontSize="20"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource TextPrimaryBrush}"
+                                            Text="—" />
+                                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="本周字数" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Spacing="1">
+                                        <TextBlock
+                                            x:Name="WeekStatStreak"
+                                            FontFamily="{StaticResource DisplayFont}"
+                                            FontSize="20"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource TextPrimaryBrush}"
+                                            Text="—" />
+                                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="连续写作" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="3" Spacing="1">
+                                        <TextBlock
+                                            x:Name="WeekStatRate"
+                                            FontFamily="{StaticResource DisplayFont}"
+                                            FontSize="20"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource TextPrimaryBrush}"
+                                            Text="—" />
+                                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="待办完成率" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <ItemsControl x:Name="WeekBarsList" Margin="16,14,16,0">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" Spacing="8" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Width="34" Spacing="3" ToolTipService.ToolTip="{Binding Tooltip}">
+                                                <Grid Height="58">
+                                                    <Border
+                                                        VerticalAlignment="Bottom"
+                                                        Background="{ThemeResource AccentBrush}"
+                                                        CornerRadius="3"
+                                                        Height="{Binding BarHeight}"
+                                                        Opacity="{Binding BarOpacity}" />
+                                                    <TextBlock
+                                                        VerticalAlignment="Top"
+                                                        HorizontalAlignment="Center"
+                                                        FontFamily="{StaticResource UiFont}"
+                                                        FontSize="9"
+                                                        Foreground="{ThemeResource TextTertiaryBrush}"
+                                                        Text="{Binding WordsText}" />
+                                                </Grid>
+                                                <TextBlock
+                                                    HorizontalAlignment="Center"
+                                                    FontFamily="{StaticResource UiFont}"
+                                                    FontSize="10"
+                                                    Foreground="{ThemeResource TextTertiaryBrush}"
+                                                    Text="{Binding Label}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <TextBlock
+                                    x:Name="WeekReviewText"
+                                    Margin="16,14,16,4"
+                                    FontFamily="{StaticResource UiFont}"
+                                    FontSize="13.5"
+                                    LineHeight="23"
+                                    TextWrapping="Wrap"
+                                    IsTextSelectionEnabled="True"
+                                    Foreground="{ThemeResource TextPrimaryBrush}"
+                                    Text="正在翻最近 7 天的笔记…" />
+
+                                <TextBlock
+                                    x:Name="WeekMetaText"
                                     Margin="16,2,16,14"
                                     FontFamily="{StaticResource UiFont}"
                                     FontSize="11"
@@ -1689,6 +2428,20 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource SettingTitle}" Text="Ctrl + J" />
+                                    <TextBlock
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource SettingDesc}"
+                                        Margin="0"
+                                        Text="AI 命令面板：记事 / 开专注" />
+                                </Grid>
+                                <Border Style="{StaticResource SettingDivider}" />
+                                <Grid Style="{StaticResource SettingRow}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
                                     <TextBlock Style="{StaticResource SettingTitle}" Text="Enter" />
                                     <TextBlock
                                         Grid.Column="1"
@@ -2350,7 +3103,7 @@
                     VerticalScrollMode="Auto">
                     <StackPanel Margin="0,2,0,24">
                         <TextBlock Style="{StaticResource PageTitle}" Text="关于" />
-                        <TextBlock Style="{StaticResource PageSubtitle}" Text="方寸便签 v1.5 · WinUI 3 · MIT 许可" />
+                        <TextBlock Style="{StaticResource PageSubtitle}" Text="方寸便签 2.0 Pre（1.9.9）· WinUI 3 · MIT 许可" />
 
                         <TextBlock Style="{StaticResource SectionHeader}" Text="应用" />
 
@@ -2477,5 +3230,147 @@
                 </LinearGradientBrush>
             </Border.Background>
         </Border>
+
+        <!-- 全局 AI 命令面板：Ctrl+J 唤起，说人话就能记事、开专注、查历史 -->
+        <Grid
+            x:Name="PaletteLayer"
+            Grid.RowSpan="2"
+            Canvas.ZIndex="120"
+            Visibility="Collapsed">
+            <Border Background="#8C000000" Tapped="OnPaletteBackdropTapped" />
+
+            <Border
+                x:Name="PaletteCard"
+                Width="600"
+                Margin="0,104,0,0"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Background="{ThemeResource PaletteBgBrush}"
+                BorderBrush="{ThemeResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="14">
+                <StackPanel>
+                    <Grid Padding="18,16,14,0" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontFamily="{StaticResource SymbolFont}"
+                                FontSize="14"
+                                Foreground="{ThemeResource AccentBrush}"
+                                Text="✦" />
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                Style="{StaticResource SettingTitle}"
+                                Text="问 AI，或直接让它做事" />
+                        </StackPanel>
+                        <Button
+                            Grid.Column="1"
+                            Style="{StaticResource GlyphButton}"
+                            Click="OnClosePalette"
+                            Content="&#xE711;"
+                            FontSize="10"
+                            ToolTipService.ToolTip="关闭（Esc）" />
+                    </Grid>
+
+                    <TextBox
+                        x:Name="PaletteBox"
+                        MinHeight="38"
+                        Margin="18,10,18,0"
+                        FontFamily="{StaticResource UiFont}"
+                        FontSize="14"
+                        KeyDown="OnPaletteKeyDown"
+                        PlaceholderText="例如：把「准备周会」加到待办 / 开始 25 分钟专注 / 上周记了什么" />
+
+                    <TextBlock
+                        x:Name="PaletteHintText"
+                        Margin="18,6,18,0"
+                        FontFamily="{StaticResource UiFont}"
+                        FontSize="11"
+                        TextWrapping="Wrap"
+                        Foreground="{ThemeResource TextTertiaryBrush}"
+                        Text="Enter 执行 · Esc 关闭。可以直接说：加到待办 / 记进便签 / 开始专注 / 打开某一页 / 问一句。" />
+
+                    <StackPanel
+                        Margin="18,8,18,0"
+                        Orientation="Horizontal"
+                        Spacing="6">
+                        <Button
+                            Padding="9,3"
+                            Background="{ThemeResource ChipBrush}"
+                            BorderThickness="0"
+                            Click="OnPaletteSample"
+                            Content="开始 25 分钟专注"
+                            CornerRadius="8"
+                            FontFamily="{StaticResource UiFont}"
+                            FontSize="11"
+                            Foreground="{ThemeResource TextTertiaryBrush}"
+                            Tag="开始 25 分钟专注" />
+                        <Button
+                            Padding="9,3"
+                            Background="{ThemeResource ChipBrush}"
+                            BorderThickness="0"
+                            Click="OnPaletteSample"
+                            Content="打开待办"
+                            CornerRadius="8"
+                            FontFamily="{StaticResource UiFont}"
+                            FontSize="11"
+                            Foreground="{ThemeResource TextTertiaryBrush}"
+                            Tag="打开待办页" />
+                        <Button
+                            Padding="9,3"
+                            Background="{ThemeResource ChipBrush}"
+                            BorderThickness="0"
+                            Click="OnPaletteSample"
+                            Content="上周记了什么"
+                            CornerRadius="8"
+                            FontFamily="{StaticResource UiFont}"
+                            FontSize="11"
+                            Foreground="{ThemeResource TextTertiaryBrush}"
+                            Tag="上周记了些什么？" />
+                    </StackPanel>
+
+                    <ScrollViewer
+                        MaxHeight="240"
+                        Margin="18,8,18,0"
+                        VerticalScrollBarVisibility="Auto"
+                        VerticalScrollMode="Auto">
+                        <TextBlock
+                            x:Name="PaletteResultText"
+                            FontFamily="{StaticResource UiFont}"
+                            FontSize="13"
+                            LineHeight="22"
+                            TextWrapping="Wrap"
+                            IsTextSelectionEnabled="True"
+                            Visibility="Collapsed"
+                            Foreground="{ThemeResource TextPrimaryBrush}" />
+                    </ScrollViewer>
+
+                    <Grid Padding="18,10,18,16" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            x:Name="PaletteStatusText"
+                            VerticalAlignment="Center"
+                            FontFamily="{StaticResource UiFont}"
+                            FontSize="11"
+                            TextWrapping="Wrap"
+                            Foreground="{ThemeResource TextTertiaryBrush}" />
+                        <ProgressRing
+                            x:Name="PaletteBusy"
+                            Grid.Column="1"
+                            Width="16"
+                            Height="16"
+                            IsActive="False"
+                            Visibility="Collapsed" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

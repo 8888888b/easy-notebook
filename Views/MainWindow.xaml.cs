@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using EasyNotebook.Native;
@@ -52,6 +53,7 @@ public sealed partial class MainWindow : Window
     private readonly TodoStore _todoStore;
     private readonly WeatherService _weatherService;
     private readonly AiService _ai;
+    private readonly AiInsightService _insight;
     private readonly DailyInfoService _dailyInfo = new();
     private readonly ExportService _export;
     private readonly BackupService _backup;
@@ -73,6 +75,25 @@ public sealed partial class MainWindow : Window
     private bool _briefBusy;
     private string _chatPath = string.Empty;
 
+    // AI 归置 / 计划 / 复盘 / 检索 / 拆解 / 命令面板
+    private OrganizeResult? _organized;
+    private DayAgenda? _agenda;
+    private WeekReview? _week;
+    private BreakdownResult? _breakdown;
+    private CancellationTokenSource? _organizeCts;
+    private CancellationTokenSource? _agendaCts;
+    private CancellationTokenSource? _weekCts;
+    private CancellationTokenSource? _askCts;
+    private CancellationTokenSource? _breakdownCts;
+    private CancellationTokenSource? _paletteCts;
+    private CancellationTokenSource? _paletteHideCts;
+    private bool _organizeBusy;
+    private bool _agendaBusy;
+    private bool _weekBusy;
+    private bool _askBusy;
+    private bool _breakdownBusy;
+    private bool _paletteThinking;
+
     private int _focusTotalSeconds = 25 * 60;
     private int _focusRemaining = 25 * 60;
     private bool _focusRunning;
@@ -93,7 +114,8 @@ public sealed partial class MainWindow : Window
         NoteStore noteStore,
         TodoStore todoStore,
         WeatherService weatherService,
-        AiService aiService)
+        AiService aiService,
+        AiInsightService insightService)
     {
         InitializeComponent();
 
@@ -103,6 +125,7 @@ public sealed partial class MainWindow : Window
         _todoStore = todoStore;
         _weatherService = weatherService;
         _ai = aiService;
+        _insight = insightService;
         _chatPath = Path.Combine(settingsService.Folder, "ai-chat.json");
         _export = new ExportService(settingsService.Folder);
         _backup = new BackupService(settingsService.Folder);
@@ -241,6 +264,7 @@ public sealed partial class MainWindow : Window
                 break;
             case PageTodayIndex:
                 RefreshInfo();
+                _ = RefreshAgendaAsync(false);
                 break;
             case PageTodoIndex:
                 RenderTodos();
@@ -251,6 +275,7 @@ public sealed partial class MainWindow : Window
                 break;
             case PageAiIndex:
                 _ = RefreshAiBriefAsync(false);
+                _ = RefreshWeekAsync(false);
                 ScrollChatToEnd();
                 if (_settings.AiEnabled) ChatInput.Focus(FocusState.Programmatic);
                 break;
@@ -634,11 +659,14 @@ public sealed partial class MainWindow : Window
         if (on)
         {
             _ = RefreshAiBriefAsync(false);
+            _ = RefreshAgendaAsync(false);
+            _ = RefreshWeekAsync(false);
         }
         else
         {
             AiBriefText.Text = "AI 建议已关闭。打开上方开关后，这里会结合天气、星座、待办和笔记生成一条建议。";
             AiBriefMetaText.Text = string.Empty;
+            AiOrganizeCard.Visibility = Visibility.Collapsed;
         }
     }
 
@@ -815,6 +843,10 @@ public sealed partial class MainWindow : Window
         AiBriefInsertButton.IsEnabled = on;
         AiCustomPanel.Visibility = AiProviderCombo.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
         AiPresetPanel.Visibility = AiProviderCombo.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (AgendaRefreshButton is not null) AgendaRefreshButton.IsEnabled = on;
+        if (WeekRefreshButton is not null) WeekRefreshButton.IsEnabled = on;
+        if (WeekInsertButton is not null) WeekInsertButton.IsEnabled = on;
     }
 
     private void OnChatInputKeyDown(object sender, KeyRoutedEventArgs e)
@@ -963,6 +995,802 @@ public sealed partial class MainWindow : Window
         {
             Log.Error("ai chat save", ex);
         }
+    }
+
+    // ---------------- AI：归置 / 今日计划 / 周复盘 / 历史检索 / 任务拆解 ----------------
+
+    private static CancellationTokenSource NewCts(ref CancellationTokenSource? field)
+    {
+        field?.Cancel();
+        field?.Dispose();
+        field = new CancellationTokenSource();
+        return field;
+    }
+
+    private void OnOrganizeNote(object sender, RoutedEventArgs e) => _ = OrganizeNoteAsync();
+
+    private async Task OrganizeNoteAsync()
+    {
+        FlushNote();
+        AiOrganizeCard.Visibility = Visibility.Visible;
+        AiOrganizeStatus.Text = string.Empty;
+
+        if (!_settings.AiEnabled)
+        {
+            AiOrganizeMeta.Text = "AI 已关闭";
+            AiOrganizeSummary.Text = "去「AI 助手」页打开开关，这里就能把便签拆成要点与待办。";
+            AiMoodText.Text = "心情 · —";
+            AiPointsPanel.Visibility = Visibility.Collapsed;
+            AiTodoPanel.Visibility = Visibility.Collapsed;
+            AiSparkPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var text = NoteBox.Text ?? string.Empty;
+        if (text.Trim().Length == 0)
+        {
+            AiOrganizeMeta.Text = "还没有内容";
+            AiOrganizeSummary.Text = "今天的便签还是空的，先写两行再归置。";
+            AiMoodText.Text = "心情 · 空白";
+            AiPointsPanel.Visibility = Visibility.Collapsed;
+            AiTodoPanel.Visibility = Visibility.Collapsed;
+            AiSparkPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        if (_organizeBusy) return;
+        _organizeBusy = true;
+        AiOrganizeButton.IsEnabled = false;
+        AiOrganizeAgainButton.IsEnabled = false;
+        AiOrganizeMeta.Text = "整理中…";
+        AiOrganizeSummary.Text = "正在读今天的便签…";
+
+        var cts = NewCts(ref _organizeCts);
+        try
+        {
+            var result = await _insight.OrganizeAsync(text, _organized is not null, cts.Token);
+            if (cts.IsCancellationRequested) return;
+            _organized = result;
+            RenderOrganize(result);
+        }
+        catch (OperationCanceledException)
+        {
+            // 换了内容或关窗，忽略
+        }
+        catch (Exception ex)
+        {
+            AiOrganizeMeta.Text = "没整理成";
+            AiOrganizeSummary.Text = "这次出错：" + ex.Message;
+        }
+        finally
+        {
+            _organizeBusy = false;
+            AiOrganizeButton.IsEnabled = true;
+            AiOrganizeAgainButton.IsEnabled = true;
+        }
+    }
+
+    private void RenderOrganize(OrganizeResult result)
+    {
+        AiMoodText.Text = "心情 · " + (string.IsNullOrWhiteSpace(result.Mood) ? "平静" : result.Mood);
+        AiOrganizeSummary.Text = string.IsNullOrWhiteSpace(result.Summary) ? "（没有摘要）" : result.Summary;
+
+        AiPointsList.ItemsSource = null;
+        AiPointsList.ItemsSource = result.Points;
+        AiPointsPanel.Visibility = result.Points.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        AiTodoList.ItemsSource = null;
+        AiTodoList.ItemsSource = result.Todos;
+        AiTodoPanel.Visibility = result.Todos.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AiAddTodosButton.IsEnabled = result.Todos.Count > 0;
+
+        AiSparkList.ItemsSource = null;
+        AiSparkList.ItemsSource = result.Sparks;
+        AiSparkPanel.Visibility = result.Sparks.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        AiOrganizeMeta.Text = $"{result.Source} · {result.CreatedAt:HH:mm} 归置";
+        AiOrganizeStatus.Text = result.FromLocal
+            ? "接口暂时不通，先用本地规则整理；过会儿再点「重新归置」也可以。"
+            : "勾掉不想加的，再点「全部加入」。";
+    }
+
+    private void OnAddOrganizedTodos(object sender, RoutedEventArgs e)
+    {
+        if (_organized is null) return;
+
+        var picked = _organized.Todos.Where(t => t.Checked).ToList();
+        if (picked.Count == 0)
+        {
+            AiOrganizeStatus.Text = "没有勾选的项。";
+            return;
+        }
+
+        var added = 0;
+        foreach (var todo in picked)
+        {
+            if (_todoStore.Today.Any(t => t.Text == todo.Text)) continue;
+            var prefix = todo.Priority >= 2 ? "!!" : todo.Priority == 1 ? "!" : string.Empty;
+            if (_todoStore.Add(prefix + todo.Text) is not null) added++;
+        }
+
+        foreach (var todo in picked) todo.Checked = false;
+        RenderTodos();
+        AiTodoList.ItemsSource = null;
+        AiTodoList.ItemsSource = _organized.Todos.ToList();
+        AiOrganizeStatus.Text = added == 0
+            ? "这几条已经在待办里了。"
+            : $"已加入 {added} 项待办。";
+    }
+
+    private string BuildOrganizeNote()
+    {
+        if (_organized is null) return string.Empty;
+
+        var lines = new List<string> { $"【AI 归置 · {DateTime.Now:HH:mm}】" };
+        if (!string.IsNullOrWhiteSpace(_organized.Summary)) lines.Add("摘要：" + _organized.Summary);
+        if (!string.IsNullOrWhiteSpace(_organized.Mood)) lines.Add("心情：" + _organized.Mood);
+
+        if (_organized.Points.Count > 0)
+        {
+            lines.Add("要点：");
+            lines.AddRange(_organized.Points.Select(p => "- " + p));
+        }
+
+        if (_organized.Todos.Count > 0)
+        {
+            lines.Add("待办：");
+            lines.AddRange(_organized.Todos.Select(t => "- " + t.DisplayText));
+        }
+
+        if (_organized.Sparks.Count > 0)
+        {
+            lines.Add("灵感：");
+            lines.AddRange(_organized.Sparks.Select(s => "- " + s));
+        }
+
+        return string.Join("\n", lines).Replace("\n", "\r");
+    }
+
+    private void OnAppendOrganized(object sender, RoutedEventArgs e)
+    {
+        var block = BuildOrganizeNote();
+        if (block.Length == 0)
+        {
+            AiOrganizeStatus.Text = "还没有归置结果。";
+            return;
+        }
+
+        var current = (NoteBox.Text ?? string.Empty).TrimEnd();
+        NoteBox.Text = current + (current.Length > 0 ? "\r\r" : string.Empty) + block;
+        FlushNote();
+        UpdateWordCount();
+        AiOrganizeStatus.Text = "已追加到便签末尾。";
+    }
+
+    private void OnReplaceNoteWithOrganized(object sender, RoutedEventArgs e)
+    {
+        var block = BuildOrganizeNote();
+        if (block.Length == 0)
+        {
+            AiOrganizeStatus.Text = "还没有归置结果。";
+            return;
+        }
+
+        NoteBox.Text = block;
+        FlushNote();
+        UpdateWordCount();
+        AiOrganizeStatus.Text = "已换成整理版；手滑了可以按 Ctrl+Z 撤销。";
+    }
+
+    private void OnCloseOrganize(object sender, RoutedEventArgs e)
+        => AiOrganizeCard.Visibility = Visibility.Collapsed;
+
+    // ---------------- AI：今日计划 ----------------
+
+    private async void OnRefreshAgenda(object sender, RoutedEventArgs e) => await RefreshAgendaAsync(true);
+
+    private async Task RefreshAgendaAsync(bool force)
+    {
+        if (AgendaList is null) return;
+
+        if (!_settings.AiEnabled)
+        {
+            _agenda = null;
+            AgendaList.ItemsSource = null;
+            AgendaHeadline.Text = "AI 已关闭";
+            AgendaEmptyText.Text = "去「AI 助手」页打开开关，这里会按待办和当前时间排一份计划。";
+            AgendaEmptyText.Visibility = Visibility.Visible;
+            AgendaMeta.Text = string.Empty;
+            AgendaRefreshButton.IsEnabled = false;
+            return;
+        }
+
+        AgendaRefreshButton.IsEnabled = true;
+        if (_agendaBusy) return;
+        _agendaBusy = true;
+        AgendaRefreshButton.IsEnabled = false;
+        if (_agenda is null) AgendaHeadline.Text = "正在按待办和天气排今天的时间…";
+
+        var cts = NewCts(ref _agendaCts);
+        try
+        {
+            var agenda = await _insight.AgendaAsync(force, cts.Token);
+            if (cts.IsCancellationRequested) return;
+            _agenda = agenda;
+            RenderAgenda();
+        }
+        catch (OperationCanceledException)
+        {
+            // ignore
+        }
+        catch (Exception ex)
+        {
+            AgendaHeadline.Text = "这次没排成：" + ex.Message;
+        }
+        finally
+        {
+            _agendaBusy = false;
+            AgendaRefreshButton.IsEnabled = _settings.AiEnabled;
+        }
+    }
+
+    private void RenderAgenda()
+    {
+        if (_agenda is null) return;
+
+        AgendaHeadline.Text = string.IsNullOrWhiteSpace(_agenda.Headline) ? "今天的节奏" : _agenda.Headline;
+        AgendaList.ItemsSource = null;
+        AgendaList.ItemsSource = _agenda.Items.ToList();
+        AgendaEmptyText.Text = "还没有排上计划，点「重新规划」让 AI 按待办排一遍。";
+        AgendaEmptyText.Visibility = _agenda.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        AgendaMeta.Text = $"{_agenda.Source} · {_agenda.CreatedAt:HH:mm} 排好 · 勾掉一块就是走完一块";
+    }
+
+    private void OnAgendaChecked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { DataContext: AgendaItem item } box || _agenda is null) return;
+
+        var done = box.IsChecked == true;
+        if (done == item.Done) return;
+
+        item.Done = done;
+        _insight.SaveAgendaState(_agenda);
+        AgendaList.ItemsSource = null;
+        AgendaList.ItemsSource = _agenda.Items.ToList();
+    }
+
+    // ---------------- AI：本周复盘 ----------------
+
+    private async void OnRefreshWeek(object sender, RoutedEventArgs e) => await RefreshWeekAsync(true);
+
+    private async Task RefreshWeekAsync(bool force)
+    {
+        if (WeekCard is null) return;
+
+        if (!_settings.AiEnabled)
+        {
+            _week = null;
+            WeekHeadline.Text = "AI 已关闭";
+            WeekReviewText.Text = "在下面的 AI 设置里打开开关，这里会翻最近 7 天的笔记，写一份复盘。";
+            WeekMetaText.Text = string.Empty;
+            WeekBarsList.ItemsSource = null;
+            WeekStatDays.Text = "—";
+            WeekStatWords.Text = "—";
+            WeekStatStreak.Text = "—";
+            WeekStatRate.Text = "—";
+            WeekRefreshButton.IsEnabled = false;
+            WeekInsertButton.IsEnabled = false;
+            return;
+        }
+
+        if (_weekBusy) return;
+        _weekBusy = true;
+        WeekRefreshButton.IsEnabled = false;
+        if (_week is null) WeekReviewText.Text = "正在翻最近 7 天的笔记…";
+
+        var cts = NewCts(ref _weekCts);
+        try
+        {
+            var review = await _insight.WeeklyAsync(force, cts.Token);
+            if (cts.IsCancellationRequested) return;
+            _week = review;
+            RenderWeek(review);
+        }
+        catch (OperationCanceledException)
+        {
+            // ignore
+        }
+        catch (Exception ex)
+        {
+            WeekReviewText.Text = "这次没写成：" + ex.Message;
+        }
+        finally
+        {
+            _weekBusy = false;
+            WeekRefreshButton.IsEnabled = _settings.AiEnabled;
+            WeekInsertButton.IsEnabled = _settings.AiEnabled;
+        }
+    }
+
+    private void RenderWeek(WeekReview review)
+    {
+        WeekHeadline.Text = review.Headline;
+        WeekStatDays.Text = $"{review.Stats.WrittenDays} 天";
+        WeekStatWords.Text = review.Stats.TotalWords >= 1000
+            ? $"{review.Stats.TotalWords / 1000.0:0.#}k"
+            : $"{review.Stats.TotalWords}";
+        WeekStatStreak.Text = $"{review.Stats.StreakDays} 天";
+        WeekStatRate.Text = review.Stats.TodoTotal == 0 ? "—" : $"{review.Stats.DoneRate:0}%";
+
+        WeekBarsList.ItemsSource = null;
+        WeekBarsList.ItemsSource = review.Stats.Bars;
+        WeekReviewText.Text = review.Text;
+        WeekMetaText.Text = $"{review.Source} · {review.CreatedAt:HH:mm} 生成";
+    }
+
+    private void OnInsertWeekToNote(object sender, RoutedEventArgs e)
+    {
+        if (_week is null)
+        {
+            WeekMetaText.Text = "还没有复盘内容。";
+            return;
+        }
+
+        var block = $"【AI 复盘 · {DateTime.Now:M 月 d 日}】{_week.Headline}\n{_week.Text}".Replace("\n", "\r");
+        var current = (NoteBox.Text ?? string.Empty).TrimEnd();
+        NoteBox.Text = current + (current.Length > 0 ? "\r\r" : string.Empty) + block;
+        FlushNote();
+        UpdateWordCount();
+        WeekMetaText.Text = "已写进今天的便签。";
+    }
+
+    // ---------------- AI：历史检索 ----------------
+
+    private async void OnAskHistory(object sender, RoutedEventArgs e) => await AskHistoryAsync();
+
+    private void OnHistoryAskKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter) return;
+        e.Handled = true;
+        _ = AskHistoryAsync();
+    }
+
+    private async Task AskHistoryAsync()
+    {
+        var query = (HistoryAskBox.Text ?? string.Empty).Trim();
+        if (query.Length == 0)
+        {
+            HistoryAskBox.Focus(FocusState.Programmatic);
+            return;
+        }
+
+        if (_askBusy) return;
+        _askBusy = true;
+        HistoryAskButton.IsEnabled = false;
+        HistoryAnswerDivider.Visibility = Visibility.Visible;
+        HistoryAnswerBody.Visibility = Visibility.Visible;
+        HistoryAnswerText.Text = "正在翻这几天的笔记…";
+        HistoryHitList.ItemsSource = null;
+        HistoryAnswerMeta.Text = string.Empty;
+
+        var cts = NewCts(ref _askCts);
+        try
+        {
+            var answer = await _insight.AskHistoryAsync(query, cts.Token);
+            if (cts.IsCancellationRequested) return;
+
+            HistoryAnswerText.Text = answer.Answer;
+            HistoryHitList.ItemsSource = null;
+            HistoryHitList.ItemsSource = answer.Hits;
+            HistoryAnswerMeta.Text = answer.Hits.Count == 0
+                ? $"{answer.Source} · 没有命中"
+                : $"{answer.Source} · 命中 {answer.Hits.Count} 天 · 点日期跳到那一天";
+        }
+        catch (OperationCanceledException)
+        {
+            // ignore
+        }
+        catch (Exception ex)
+        {
+            HistoryAnswerText.Text = "这次没查到：" + ex.Message;
+        }
+        finally
+        {
+            _askBusy = false;
+            HistoryAskButton.IsEnabled = true;
+        }
+    }
+
+    private void OnHistoryAskChip(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string query }) return;
+        HistoryAskBox.Text = query;
+        _ = AskHistoryAsync();
+    }
+
+    private void OnClearHistoryAsk(object sender, RoutedEventArgs e)
+    {
+        HistoryAskBox.Text = string.Empty;
+        HistoryAnswerDivider.Visibility = Visibility.Collapsed;
+        HistoryAnswerBody.Visibility = Visibility.Collapsed;
+        HistoryHitList.ItemsSource = null;
+        HistoryAnswerText.Text = string.Empty;
+        HistoryAnswerMeta.Text = string.Empty;
+    }
+
+    private void OnHistoryHitClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: SearchHit hit }) return;
+
+        _historyFilter = string.Empty;
+        NavSearchBox.Text = string.Empty;
+        ApplyHistoryFilter();
+
+        if (HistoryList.ItemsSource is IEnumerable<NoteDigest> list)
+        {
+            var index = list.ToList().FindIndex(n => n.Date == hit.Date);
+            if (index < 0) return;
+            HistoryList.SelectedIndex = index;
+            HistoryList.ScrollIntoView(HistoryList.Items[index]);
+        }
+    }
+
+    // ---------------- AI：任务拆解 ----------------
+
+    private async void OnBreakdownTodo(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: TodoItem item }) return;
+
+        TodoBreakCard.Visibility = Visibility.Visible;
+        TodoBreakTask.Text = item.Text;
+        TodoBreakList.ItemsSource = null;
+        TodoBreakAddButton.IsEnabled = false;
+
+        if (!_settings.AiEnabled)
+        {
+            TodoBreakTask.Text = item.Text + " · AI 已关闭";
+            return;
+        }
+
+        if (_breakdownBusy) return;
+        _breakdownBusy = true;
+
+        var cts = NewCts(ref _breakdownCts);
+        try
+        {
+            var result = await _insight.BreakdownAsync(item.Text, cts.Token);
+            if (cts.IsCancellationRequested) return;
+
+            _breakdown = result;
+            TodoBreakTask.Text = $"{item.Text} · {result.Source}";
+            TodoBreakList.ItemsSource = result.Steps;
+            TodoBreakAddButton.IsEnabled = result.Steps.Count > 0;
+        }
+        catch (OperationCanceledException)
+        {
+            // ignore
+        }
+        catch (Exception ex)
+        {
+            TodoBreakTask.Text = "这次没拆成：" + ex.Message;
+        }
+        finally
+        {
+            _breakdownBusy = false;
+        }
+    }
+
+    private void OnAddBreakdownSteps(object sender, RoutedEventArgs e)
+    {
+        if (_breakdown is null) return;
+
+        var steps = _breakdown.Steps.Where(s => s.Checked).ToList();
+        if (steps.Count == 0)
+        {
+            TodoBreakTask.Text = "没有勾选的步骤。";
+            return;
+        }
+
+        foreach (var step in steps) _todoStore.Add("↳ " + step.Text);
+        RenderTodos();
+        TodoBreakCard.Visibility = Visibility.Collapsed;
+        TodoBreakList.ItemsSource = null;
+        _breakdown = null;
+    }
+
+    private void OnCloseBreakdown(object sender, RoutedEventArgs e)
+    {
+        TodoBreakCard.Visibility = Visibility.Collapsed;
+        TodoBreakList.ItemsSource = null;
+        _breakdown = null;
+    }
+
+    // ---------------- AI：命令面板（Ctrl+J） ----------------
+
+    private static readonly (string Key, int Page, string Name)[] PalettePages =
+    {
+        ("便签", PageNoteIndex, "便签"),
+        ("今天", PageTodayIndex, "今日"),
+        ("今日", PageTodayIndex, "今日"),
+        ("待办", PageTodoIndex, "待办"),
+        ("历史", PageHistoryIndex, "历史"),
+        ("助手", PageAiIndex, "AI 助手"),
+        ("AI", PageAiIndex, "AI 助手"),
+        ("工具", PageToolsIndex, "工具"),
+        ("天气", PageWeatherIndex, "天气与位置"),
+        ("外观", PageAppearanceIndex, "显示与外观"),
+        ("主题", PageThemeIndex, "主题"),
+        ("启动", PageStartupIndex, "启动与位置"),
+        ("关于", PageAboutIndex, "关于")
+    };
+
+    private void OnPaletteAccelerator(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        if (PaletteLayer.Visibility == Visibility.Visible) HidePalette();
+        else ShowPalette();
+    }
+
+    private void ShowPalette()
+    {
+        _paletteHideCts?.Cancel();
+        PaletteLayer.Visibility = Visibility.Visible;
+        PaletteBox.Text = string.Empty;
+        PaletteResultText.Text = string.Empty;
+        PaletteResultText.Visibility = Visibility.Collapsed;
+        PaletteStatusText.Text = string.Empty;
+        PaletteBusy.IsActive = false;
+        PaletteBusy.Visibility = Visibility.Collapsed;
+        PaletteBox.Focus(FocusState.Programmatic);
+    }
+
+    private void HidePalette()
+    {
+        _paletteCts?.Cancel();
+        _paletteHideCts?.Cancel();
+        PaletteLayer.Visibility = Visibility.Collapsed;
+        PaletteBusy.IsActive = false;
+        PaletteBusy.Visibility = Visibility.Collapsed;
+        PaletteBox.Text = string.Empty;
+        PaletteResultText.Text = string.Empty;
+        PaletteResultText.Visibility = Visibility.Collapsed;
+        PaletteStatusText.Text = string.Empty;
+    }
+
+    private void OnPaletteBackdropTapped(object sender, TappedRoutedEventArgs e) => HidePalette();
+
+    private void OnOpenPalette(object sender, RoutedEventArgs e) => ShowPalette();
+
+    /// <summary>面板里的示例芯片：点一下就等于把这句话敲进去执行。</summary>
+    private async void OnPaletteSample(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string command } || command.Length == 0) return;
+        _paletteHideCts?.Cancel();
+        PaletteBox.Text = command;
+        await RunPaletteAsync();
+    }
+
+    private void OnClosePalette(object sender, RoutedEventArgs e) => HidePalette();
+
+    private async void OnPaletteKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Escape)
+        {
+            e.Handled = true;
+            HidePalette();
+            return;
+        }
+
+        if (e.Key != VirtualKey.Enter) return;
+        e.Handled = true;
+        await RunPaletteAsync();
+    }
+
+    private async Task RunPaletteAsync()
+    {
+        var raw = (PaletteBox.Text ?? string.Empty).Trim();
+        if (raw.Length == 0 || _paletteThinking) return;
+
+        _paletteThinking = true;
+        _paletteHideCts?.Cancel();
+        PaletteBusy.Visibility = Visibility.Visible;
+        PaletteBusy.IsActive = true;
+        PaletteStatusText.Text = "正在处理…";
+        var cts = NewCts(ref _paletteCts);
+
+        try
+        {
+            // 1) 专注计时
+            if (Contains(raw, "专注", "番茄钟", "计时"))
+            {
+                var minutes = ParseMinutes(raw, _settings.FocusMinutes);
+                StartFocus(minutes);
+                ShowPaletteResult($"已开始 {minutes} 分钟专注。到点会响一声，想暂停在「工具」页。");
+                PaletteStatusText.Text = "工具 · 专注计时";
+                GoToPage(PageToolsIndex);
+                return;
+            }
+
+            // 2) 打开某个页面
+            if (Contains(raw, "打开", "切到", "跳到"))
+            {
+                var page = PalettePages.FirstOrDefault(p => raw.Contains(p.Key, StringComparison.OrdinalIgnoreCase));
+                if (page.Name is not null)
+                {
+                    GoToPage(page.Page);
+                    ShowPaletteResult("已经打开「" + page.Name + "」。");
+                    PaletteStatusText.Text = "导航";
+                    return;
+                }
+            }
+
+            // 3) 加到待办
+            var todoText = ExtractBefore(raw, "加到待办", "加进待办", "新增待办")
+                           ?? ExtractAfter(raw, "提醒我", "加个待办", "待办：", "待办:");
+            if (todoText is not null)
+            {
+                if (todoText.Length == 0)
+                {
+                    PaletteStatusText.Text = "要加什么？例如：把「准备周会」加到待办";
+                    return;
+                }
+
+                var item = _todoStore.Add(todoText);
+                RenderTodos();
+                ShowPaletteResult(item is null ? "这条待办没加进去。" : $"已加到待办：{item.Text}");
+                PaletteStatusText.Text = "待办 · 已更新";
+                return;
+            }
+
+            // 4) 记进便签
+            var noteText = ExtractBefore(raw, "记进便签", "写进便签")
+                           ?? ExtractAfter(raw, "记一下", "记下来", "便签：", "便签:");
+            if (noteText is not null)
+            {
+                if (noteText.Length == 0)
+                {
+                    PaletteStatusText.Text = "要记什么？例如：记一下今天面试的感受";
+                    return;
+                }
+
+                AppendToNote(noteText);
+                ShowPaletteResult("已写进今天的便签：" + noteText);
+                PaletteStatusText.Text = "便签 · 已保存";
+                return;
+            }
+
+            // 5) 问过去写过什么
+            if (Contains(raw, "上次", "之前", "前几天", "上周", "上个月", "记过", "写过", "历史"))
+            {
+                var answer = await _insight.AskHistoryAsync(raw, cts.Token);
+                ShowPaletteResult(answer.Answer);
+                PaletteStatusText.Text = answer.Hits.Count == 0
+                    ? answer.Source
+                    : $"{answer.Source} · 命中 {answer.Hits.Count} 天";
+                return;
+            }
+
+            // 6) 其余都交给 AI
+            PaletteStatusText.Text = "正在问 AI…";
+            var reply = await _ai.ChatAsync(new[] { new AiMessage { Role = "user", Content = raw } }, cts.Token);
+            ShowPaletteResult(reply.Trim());
+            PaletteStatusText.Text = _ai.ActiveRouteLabel;
+        }
+        catch (OperationCanceledException)
+        {
+            // 面板关掉或再次回车
+        }
+        catch (Exception ex)
+        {
+            ShowPaletteResult("这次没成：" + ex.Message);
+            PaletteStatusText.Text = "可以换个说法，或去「AI 助手」页换条线路。";
+        }
+        finally
+        {
+            _paletteThinking = false;
+            PaletteBusy.IsActive = false;
+            PaletteBusy.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void ShowPaletteResult(string text, bool autoHide = true)
+    {
+        PaletteResultText.Text = text;
+        PaletteResultText.Visibility = string.IsNullOrWhiteSpace(text)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+
+        if (autoHide) SchedulePaletteAutoHide(text);
+    }
+
+    /// <summary>执行完一次命令后按结果长度等一会儿自动收起，避免面板一直盖住页面。</summary>
+    private void SchedulePaletteAutoHide(string text)
+    {
+        _paletteHideCts?.Cancel();
+        _paletteHideCts?.Dispose();
+        _paletteHideCts = new CancellationTokenSource();
+        var token = _paletteHideCts.Token;
+
+        var wait = TimeSpan.FromMilliseconds(
+            Math.Clamp(1700 + (text?.Length ?? 0) * 60, 1700, 9000));
+
+        _ = Task.Run(async () =>
+        {
+            try { await Task.Delay(wait, token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+
+            if (token.IsCancellationRequested) return;
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!token.IsCancellationRequested) HidePalette();
+            });
+        });
+    }
+
+    private void StartFocus(int minutes)
+    {
+        minutes = Math.Clamp(minutes, 5, 120);
+        _focusRunning = false;
+        _focusTimer.Stop();
+        _focusTotalSeconds = minutes * 60;
+        _focusRemaining = _focusTotalSeconds;
+        _settingsService.Update(s => s.FocusMinutes = minutes);
+        _focusRunning = true;
+        _focusTimer.Start();
+        UpdateFocusUi();
+        RefreshToolsPage();
+    }
+
+    private void AppendToNote(string text)
+    {
+        var block = (text ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r").Trim();
+        if (block.Length == 0) return;
+
+        var current = (NoteBox.Text ?? string.Empty).TrimEnd();
+        NoteBox.Text = current + (current.Length > 0 ? "\r· " : string.Empty) + block;
+        FlushNote();
+        UpdateWordCount();
+    }
+
+    private static bool Contains(string text, params string[] keys)
+        => keys.Any(k => text.Contains(k, StringComparison.OrdinalIgnoreCase));
+
+    private static int ParseMinutes(string text, int fallback)
+    {
+        var match = Regex.Match(text, @"(\d{1,3})");
+        if (!match.Success || !int.TryParse(match.Groups[1].Value, out var minutes)) return fallback;
+        return Math.Clamp(minutes, 5, 120);
+    }
+
+    private static string? ExtractBefore(string text, params string[] markers)
+    {
+        foreach (var marker in markers)
+        {
+            var index = text.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (index <= 0) continue;
+            var value = CleanCommand(text[..index]);
+            if (value.Length > 0) return value;
+        }
+        return null;
+    }
+
+    private static string? ExtractAfter(string text, params string[] markers)
+    {
+        foreach (var marker in markers)
+        {
+            var index = text.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (index < 0) continue;
+            var value = CleanCommand(text[(index + marker.Length)..]);
+            return value;
+        }
+        return null;
+    }
+
+    private static string CleanCommand(string value)
+    {
+        var text = (value ?? string.Empty).Trim();
+        text = Regex.Replace(text, @"^(帮我|帮忙|请|麻烦)?\s*(把|将)?\s*", string.Empty);
+        return text.Trim(' ', '，', ',', '。', '；', ';', '：', ':', '"', '“', '”', '「', '」', '《', '》');
     }
 
     // ---------------- 工具：模板 / 剪贴板 / 导出 / 备份 ----------------
@@ -1318,12 +2146,18 @@ public sealed partial class MainWindow : Window
             RenderTodos();
             LoadHistory();
 
-            // 新的一天：清空对话记录，重新生成建议
+            // 新的一天：清空对话记录，重新生成建议、计划与复盘
             _chatStore.Clear();
             _chatBubbles.Clear();
             LoadChat();
             UpdateChatEmpty();
             _ = RefreshAiBriefAsync(true);
+            _agenda = null;
+            _week = null;
+            _organized = null;
+            AiOrganizeCard.Visibility = Visibility.Collapsed;
+            _ = RefreshAgendaAsync(true);
+            _ = RefreshWeekAsync(true);
 
             _ = RefreshWeatherAsync(true);
         }
@@ -1870,6 +2704,13 @@ public sealed partial class MainWindow : Window
         _glassTimer.Stop();
         _focusTimer.Stop();
         _briefCts?.Cancel();
+        _organizeCts?.Cancel();
+        _agendaCts?.Cancel();
+        _weekCts?.Cancel();
+        _askCts?.Cancel();
+        _breakdownCts?.Cancel();
+        _paletteCts?.Cancel();
+        _paletteHideCts?.Cancel();
         _noteStore.NoteChanged -= OnExternalNoteChanged;
         _weatherService.Updated -= OnWeatherUpdated;
         AppWindow.Closing -= OnAppWindowClosing;
@@ -1882,7 +2723,12 @@ public sealed partial class MainWindow : Window
         RefreshInfo();
         RenderTodos();
         UpdateGoalUi();
-        if (_page == PageAiIndex && _settings.AiEnabled) _ = RefreshAiBriefAsync(false);
+        if (_page == PageAiIndex && _settings.AiEnabled)
+        {
+            _ = RefreshAiBriefAsync(false);
+            _ = RefreshWeekAsync(false);
+        }
+        if (_page == PageTodayIndex) _ = RefreshAgendaAsync(false);
         if (_page == PageToolsIndex) RefreshToolsPage();
     }
 

@@ -51,6 +51,7 @@
             <!-- ===== Windows 11「设置」页配色（Fluent 官方 ARGB 值） ===== -->
             <SolidColorBrush x:Key="SettingsPageBgBrush" Color="#FAFAFC" />
             <SolidColorBrush x:Key="SettingsCardBgBrush" Color="#CCFFFFFF" />
+            <SolidColorBrush x:Key="PaletteBgBrush" Color="#F7FFFFFF" />
             <SolidColorBrush x:Key="SettingsCardStrokeBrush" Color="#0B000000" />
             <SolidColorBrush x:Key="SettingsDividerBrush" Color="#0C000000" />
             <SolidColorBrush x:Key="ControlBgBrush" Color="#B3FFFFFF" />
@@ -106,6 +107,7 @@
             <!-- ===== Windows 11「设置」页配色（Fluent 官方 ARGB 值） ===== -->
             <SolidColorBrush x:Key="SettingsPageBgBrush" Color="#1C1D22" />
             <SolidColorBrush x:Key="SettingsCardBgBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="PaletteBgBrush" Color="#F21A1C22" />
             <SolidColorBrush x:Key="SettingsCardStrokeBrush" Color="#1AFFFFFF" />
             <SolidColorBrush x:Key="SettingsDividerBrush" Color="#15FFFFFF" />
             <SolidColorBrush x:Key="ControlBgBrush" Color="#0FFFFFFF" />

@@ -481,6 +481,23 @@ public sealed class AiService
         return results;
     }
 
+    /// <summary>
+    /// 通用补全：给一段 system 与一条 user 提示，返回模型原文。
+    /// 整理便签、排今日计划、写周复盘、检索历史、拆解任务都走这里。
+    /// </summary>
+    public async Task<string> CompleteAsync(string system, string prompt, double temperature = 0.5, CancellationToken ct = default)
+    {
+        var messages = new List<AiMessage>
+        {
+            new() { Role = "system", Content = system },
+            new() { Role = "user", Content = prompt }
+        };
+        return await RequestAsync(messages, temperature, ct);
+    }
+
+    /// <summary>当前实际走通的线路名，界面用来标注「这条是谁给的」。</summary>
+    public string ActiveRouteLabel => LastGoodRouteName ?? ProviderLabel;
+
     /// <summary>测试接口是否可用，返回模型的回话或错误说明（自动跳过不通的线路）。</summary>
     public async Task<(bool Ok, string Message)> TestAsync(CancellationToken ct = default)
     {
@@ -625,6 +642,9 @@ public sealed class AiService
         CancellationToken ct,
         IReadOnlyList<AiRoute>? routeOverride = null)
     {
+        // 开关关掉就一个请求都不发；调用方会退回本地兜底
+        if (!Enabled) throw new AiException("AI 建议已关闭");
+
         var routes = routeOverride ?? BuildRoutes();
         var attempts = new List<AiProbe>();
         var errors = new List<string>();
@@ -866,7 +886,7 @@ public sealed class AiService
     private static HttpClient CreateHttpClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("EasyNotebook/1.5");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("EasyNotebook/2.0");
         return client;
     }
 

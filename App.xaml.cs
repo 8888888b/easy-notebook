@@ -17,6 +17,7 @@ public partial class App : Application
     public TodoStore TodoStore { get; private set; } = null!;
     public WeatherService Weather { get; private set; } = null!;
     public AiService Ai { get; private set; } = null!;
+    public AiInsightService AiInsight { get; private set; } = null!;
     public WidgetWindow Widget { get; private set; } = null!;
     public MainWindow? Main { get; private set; }
     public TaskbarBandWindow? Band { get; private set; }
@@ -99,6 +100,7 @@ public partial class App : Application
             TodoStore = new TodoStore(SettingsService.Folder);
             Weather = new WeatherService(SettingsService);
             Ai = new AiService(SettingsService, NoteStore, TodoStore, Weather);
+            AiInsight = new AiInsightService(Ai, NoteStore, TodoStore, SettingsService);
 
             if (_presetTheme == "liquid")
             {
@@ -152,7 +154,7 @@ public partial class App : Application
     {
         if (Main == null)
         {
-            Main = new MainWindow(SettingsService, NoteStore, TodoStore, Weather, Ai);
+            Main = new MainWindow(SettingsService, NoteStore, TodoStore, Weather, Ai, AiInsight);
             Main.AppWindow.Closing += OnMainClosing;
         }
 
