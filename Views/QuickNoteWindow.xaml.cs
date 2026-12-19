@@ -27,6 +27,7 @@ public sealed partial class QuickNoteWindow : Window
 
     private bool _suppressTextChanged;
     private string _currentText = string.Empty;
+    private DateTime _noteDay = DateTime.Today;
     private bool _isOpen;
 
     public QuickNoteWindow(SettingsService settings, NoteStore noteStore)
@@ -65,7 +66,8 @@ public sealed partial class QuickNoteWindow : Window
 
     public void ShowNearCursor()
     {
-        _currentText = _noteStore.LoadToday();
+        _noteDay = DateTime.Today;
+        _currentText = _noteStore.Load(_noteDay);
         _suppressTextChanged = true;
         NoteBox.Text = _currentText;
         _suppressTextChanged = false;
@@ -169,7 +171,12 @@ public sealed partial class QuickNoteWindow : Window
         var text = NoteBox.Text ?? string.Empty;
         if (text == _currentText) return;
         _currentText = text;
-        _noteStore.SaveToday(text, this);
+        if (text.Length == 0 && !_noteStore.ExistsFor(_noteDay))
+        {
+            SaveStatusText.Text = "自动保存 · " + DateTime.Now.ToString("HH:mm");
+            return;
+        }
+        _noteStore.SaveFor(_noteDay, text, this);
         SaveStatusText.Text = "自动保存 · " + DateTime.Now.ToString("HH:mm");
     }
 

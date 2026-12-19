@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using EasyNotebook.Native;
 using EasyNotebook.Services;
 using EasyNotebook.Views;
@@ -18,6 +19,7 @@ public partial class App : Application
     public WeatherService Weather { get; private set; } = null!;
     public AiService Ai { get; private set; } = null!;
     public AiInsightService AiInsight { get; private set; } = null!;
+    public UpdateService Update { get; private set; } = null!;
     public WidgetWindow Widget { get; private set; } = null!;
     public MainWindow? Main { get; private set; }
     public TaskbarBandWindow? Band { get; private set; }
@@ -105,6 +107,11 @@ public partial class App : Application
             Weather = new WeatherService(SettingsService);
             Ai = new AiService(SettingsService, NoteStore, TodoStore, Weather);
             AiInsight = new AiInsightService(Ai, NoteStore, TodoStore, SettingsService);
+            Update = new UpdateService(SettingsService);
+
+            // 安装位置可能随更新变化：每次启动都把开机启动项同步到当前 exe 路径
+            try { StartupHelper.Apply(SettingsService.Current.LaunchAtStartup, Environment.ProcessPath); }
+            catch { /* ignore */ }
 
             if (_presetTheme == "liquid")
             {
@@ -143,11 +150,27 @@ public partial class App : Application
             }
 
             _ = Weather.RefreshAsync();
+            _ = RunUpdateCheckAsync();
         }
         catch (Exception ex)
         {
             LogError(ex);
             throw;
+        }
+    }
+
+    /// <summary>启动几秒后在后台检查更新；有新版本会自动下载，但安装留给用户确认。</summary>
+    private async Task RunUpdateCheckAsync()
+    {
+        try
+        {
+            await Task.Delay(5000).ConfigureAwait(true);
+            Update.CleanupStaleFiles();
+            await Update.AutoCheckAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("auto update", ex);
         }
     }
 

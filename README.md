@@ -15,6 +15,8 @@
 **当日待办清单**（可标重要 / 紧急）、**按天回看的历史页**、**AI 助手**（综合建议 + 对话 + 多条免费线路自动切换），
 以及一页**工具**（专注计时、写字目标、模板、剪贴板、导出、备份）；配色有四套可选，其中「毛玻璃」会叠一层实时模糊的半透明背景。
 
+2.0.5 把「省心」补上了：主窗口启动 5 秒后自动向 GitHub Releases 查新版本，**检查 → 下载 → SHA-256 校验 → 一键安装**全在应用里完成（安装版静默升级、便携版解压替换并自动重启，也可以在「关于」里手动检查或跳过某个版本）；安装程序也重写了逻辑 —— 卸载只删自己装过的文件（带文件清单，保留你放进目录的其它东西）、拒绝装到盘根或系统目录、检测写权限与剩余空间、升级时沿用现有目录与快捷方式偏好、换目录升级会清掉旧安装目录。同时修掉了一批跨午夜写错日期、待办不清空、AI 预设模型与自定义模型互相覆盖、备份恢复路径穿越、连续写作天数只算 7 天等毛病。
+
 2.0.0 把 AI 铺到了日常动作上：便签**归置**成要点与待办、今日**自动排时间块**、
 一周**复盘**带七日柱状图、历史页**语义检索**、待办**拆成小步**，再配一个 `Ctrl + J` 的
 **AI 命令面板**——用一句话记事、开专注、换页面或直接问。这一版还把主窗口改为关闭即释放界面资源
@@ -95,7 +97,9 @@
 | 打开主窗口 | 卡片右下角有一枚 ↗ 按钮，一键唤出主窗口 |
 | 托盘常驻 | 关主窗口＝收进托盘，程序继续在后台刷新天气与保存笔记；左键切换卡片，右键弹速记小窗 |
 | 快捷键 | `Ctrl+Alt+N` 速记小窗、`Ctrl+Alt+W` 显示/隐藏卡片、`Ctrl+Alt+M` 打开主窗口、`Ctrl+J` AI 命令面板 |
-| 开机启动 | 写入当前用户 Run 键，可在设置里开关 |
+| 开机启动 | 写入当前用户 Run 键，可在设置里开关；应用升级换了目录会自动同步路径 |
+| **自动更新** | 启动后自动向 GitHub Releases 查新版本，有更新静默下载并校验 SHA-256；主窗口顶部横幅与「关于」页可一键升级、查看更新说明、查看发布页、跳过此版本；24 小时内不重复自动检查，可在「关于」里关掉 |
+| **单文件安装 / 卸载** | 自绘安装向导：升级 / 安装自动识别、实时校验安装目录、显示所需空间、按文件清单卸载（只删自己装过的文件，保留用户数据） |
 
 ## 天气数据来源
 
@@ -167,9 +171,13 @@
 
 ## 获取与安装
 
-**安装包（推荐）**：下载 [EasyNotebook-Setup-2.0.0-x64.exe](https://github.com/8888888b/easy-notebook/releases/download/v2.0.0/EasyNotebook-Setup-2.0.0-x64.exe) 双击运行。自绘的安装向导可以改安装位置、勾选桌面 / 开始菜单快捷方式、查看实时进度，默认装到 `%LOCALAPPDATA%\Programs\EasyNotebook`（当前用户目录，不需要管理员权限），并写入「设置 → 应用」卸载项；之后可从开始菜单里的「卸载方寸便签」或目录里的 `unins.exe` 卸载，卸载时可选是否一并删除便签数据。静默安装：`EasyNotebook-Setup-2.0.0-x64.exe /S --dir=<目录> [--no-launch]`；静默卸载：`unins.exe /S [--remove-data]`。
+**安装包（推荐）**：下载 [EasyNotebook-Setup-2.0.5-x64.exe](https://github.com/8888888b/easy-notebook/releases/download/v2.0.5/EasyNotebook-Setup-2.0.5-x64.exe) 双击运行。自绘的安装向导可以改安装位置、勾选桌面 / 开始菜单快捷方式、查看实时进度，默认装到 `%LOCALAPPDATA%\Programs\EasyNotebook`（当前用户目录，不需要管理员权限），并写入「设置 → 应用」卸载项；之后可从开始菜单里的「卸载方寸便签」或目录里的 `unins.exe` 卸载，卸载时可选是否一并删除便签数据。静默安装：`EasyNotebook-Setup-2.0.5-x64.exe /S --dir=<目录> [--no-launch]`；静默卸载：`unins.exe /S [--remove-data]`。
 
-**便携版**：下载 [EasyNotebook-v2.0.0-win-x64.zip](https://github.com/8888888b/easy-notebook/releases/download/v2.0.0/EasyNotebook-v2.0.0-win-x64.zip) 解压，双击 `EasyNotebook.exe`，不写注册表、不留安装目录。
+安装程序会先校验目标目录：拒绝盘根、Windows / Program Files / ProgramData 之下、用户目录本身、便签数据目录以及非空的陌生目录；检查磁盘就绪、写入权限与剩余空间（载荷 ×1.1 + 16 MB）；如果本机已安装过，会提示「升级 / 修复」并自动沿用原有安装目录与快捷方式偏好。覆盖升级时先等旧进程退出、解压后按上一版 unins 里的文件清单清理残留文件（不碰你自己放进去的文件）；升级到不同目录会删掉旧安装目录。卸载时按同一份清单只删程序文件，并移除开机启动项、自动更新下载缓存与快捷方式；只有勾选「一并删除便签数据」才会删除 `%APPDATA%\EasyNotebook`。
+
+**便携版**：下载 [EasyNotebook-v2.0.5-win-x64.zip](https://github.com/8888888b/easy-notebook/releases/download/v2.0.5/EasyNotebook-v2.0.5-win-x64.zip) 解压，双击 `EasyNotebook.exe`，不写注册表、不留安装目录。
+
+**应用内自动更新**：两种包都支持。启动后约 5 秒自动检查 GitHub Releases 最新版本（24 小时内只查一次）：发现新版后静默下载、用资产自带的 `sha256` 摘要校验完整性并核对文件大小，然后在主窗口顶部横幅与「关于 → 更新」里出现「立即更新 / 稍后」。安装版调用安装程序走 `/S --update --dir=<安装目录> --wait-pid=<pid>` 原地静默升级；便携版解压到临时目录后由一段短脚本等进程退出再替换文件并重启。检查失败不打扰，只在「关于」页显示原因；`AutoCheckUpdate` 开关控制自动检查，可在「关于」页切换。
 
 **从源码**：
 
@@ -192,7 +200,7 @@ dotnet publish -c Release -r win-x64 -o publish        # 生成可直接分发�
 
 安装程序是 `installer/setup/` 里的 WPF（.NET Framework 4.7.2）项目，由 `installer/build_setup.py` 一键打包：
 先编译出轻量的卸载器 `unins.exe`，再把 `publish\` 压成载荷嵌进安装程序，产出
-`dist\EasyNotebook-Setup-2.0.0-x64.exe`（约 66 MB，单文件、离线安装）：
+`dist\EasyNotebook-Setup-2.0.5-x64.exe`（约 70 MB，单文件、离线安装）：
 
 ```
 python installer/build_setup.py
@@ -222,6 +230,8 @@ python installer/build_setup.py
 └─ debug.log / error.log  仅在出现异常时写入
 ```
 
+更新缓存与日志在 `%LOCALAPPDATA%\EasyNotebook\Updates\`（下载的安装包 / 便携包、待替换的暂存目录、`installer.log`），升级完成后会清理旧文件。
+
 ## 目录结构
 
 ```
@@ -248,11 +258,13 @@ Services/TodoStore.cs           按天保存的待办清单（优先级、排序
 Services/                       其余：设置、笔记、农历、开机启动、日志
 Native/                         Win32 互操作：托盘、DWM 圆角、Acrylic、窗口子类化、热键
 Assets/                         图标与文档配图
-installer/setup/                自研安装程序（WPF / .NET Framework 4.7.2：安装向导、卸载器、快捷方式与注册表）
-installer/build_setup.py        打包安装程序：嵌入载荷与卸载器，输出 dist\EasyNotebook-Setup-2.0.0-x64.exe
+installer/setup/                自研安装程序（WPF / .NET Framework 4.7.2：安装向导、卸载器、目录校验、文件清单清理、静默升级）
+installer/build_setup.py        打包安装程序：读主项目版本号、生成 files.txt、嵌入载荷与卸载器，输出 dist\EasyNotebook-Setup-2.0.5-x64.exe
 installer/EasyNotebook.wxs      旧版 WiX MSI 定义（1.9.9 及以前使用，2.0.0 起由自研安装程序替代）
 tools/                          开发期截图与图标脚本，运行时不需要
 ```
+
+自动更新相关：`Services/AppInfo.cs`（版本与仓库信息、标签解析）、`Services/UpdateService.cs`（查 Releases、下载校验、安装版 / 便携版应用更新）。
 
 ## 实现备忘
 

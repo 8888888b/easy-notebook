@@ -44,6 +44,18 @@ public sealed class AppSettings
     /// <summary>自定义模型名，例如 deepseek-chat；留空则按接口默认。</summary>
     public string AiModel { get; set; } = string.Empty;
 
+    /// <summary>免费额度服务商的模型名，与自定义接口的模型分开存，切来切去不互相覆盖。</summary>
+    public string AiPresetModel { get; set; } = string.Empty;
+
+    /// <summary>启动后每天自动检查一次新版本。</summary>
+    public bool AutoCheckUpdate { get; set; } = true;
+
+    /// <summary>最近一次检查更新的时间（yyyy-MM-dd HH:mm），空表示从未检查。</summary>
+    public string LastUpdateCheck { get; set; } = string.Empty;
+
+    /// <summary>用户点了「稍后」的版本号，本次运行内不再反复提示。</summary>
+    public string SkippedUpdateVersion { get; set; } = string.Empty;
+
     /// <summary>毛玻璃强度：0.55 最透，1.0 完全不透明。</summary>
     public double GlassOpacity { get; set; } = 0.74;
 
@@ -119,7 +131,16 @@ public sealed class SettingsService
             if (File.Exists(FilePath))
             {
                 var json = File.ReadAllText(FilePath);
-                return JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
+                var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
+                // 旧版本只有 AiModel 一个字段：预设模式升级上来时把上次填的模型接回 AiPresetModel
+                if (string.IsNullOrEmpty(loaded.AiPresetModel)
+                    && !string.IsNullOrEmpty(loaded.AiModel)
+                    && string.Equals(loaded.AiProvider, "preset", StringComparison.OrdinalIgnoreCase))
+                {
+                    loaded.AiPresetModel = loaded.AiModel;
+                    loaded.AiModel = string.Empty;
+                }
+                return loaded;
             }
         }
         catch (Exception ex)
@@ -166,10 +187,21 @@ public sealed class SettingsService
         WriteFile();
     }
 
-    /// <summary>从磁盘重新读一遍（备份恢复后调用）。</summary>
+    /// <summary>
+    /// 从磁盘重新读一遍（备份恢复后调用）。
+    /// 注意要「原地覆盖」Current 而不是换对象：各窗口持有的是同一个 AppSettings 引用，
+    /// 换对象会让它们继续读写旧数据。
+    /// </summary>
     public void Reload()
     {
-        Current = Load();
+        var loaded = Load();
+        foreach (var property in typeof(AppSettings).GetProperties())
+        {
+            if (property.CanRead && property.CanWrite && property.GetIndexParameters().Length == 0)
+            {
+                property.SetValue(Current, property.GetValue(loaded));
+            }
+        }
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

@@ -661,11 +661,15 @@ public sealed class AiInsightService
         stats.TotalWords = words.Values.Sum();
         stats.WrittenDays = words.Values.Count(v => v > 0);
 
-        // 连续写作：今天没写就从昨天往前数，避免一早打开就显示 0
-        var cursor = words.TryGetValue(today, out var todayWords) && todayWords > 0 ? today : today.AddDays(-1);
-        for (var i = 0; i < 60; i++)
+        // 连续写作：今天没写就从昨天往前数，避免一早打开就显示 0。
+        // 柱状图只取 7 天，但连续天数要看更长的历史（最多回看 60 天）。
+        var streakWords = _notes.Enumerate(today.AddDays(-60), today)
+            .GroupBy(d => d.Date.Date)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.WordCount));
+        var cursor = streakWords.TryGetValue(today, out var todayWords) && todayWords > 0 ? today : today.AddDays(-1);
+        for (var i = 0; i < 61; i++)
         {
-            if (!words.TryGetValue(cursor.AddDays(-i), out var v) || v == 0) break;
+            if (!streakWords.TryGetValue(cursor.AddDays(-i), out var v) || v == 0) break;
             stats.StreakDays++;
         }
 

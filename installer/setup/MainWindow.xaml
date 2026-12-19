@@ -322,7 +322,7 @@
                                        RenderOptions.BitmapScalingMode="HighQuality"/>
                             </Border>
                             <TextBlock Text="方寸便签" FontSize="30" FontWeight="Bold" Foreground="White" Margin="0,22,0,0"/>
-                            <TextBlock Text="EasyNotebook · 2.0.0" FontSize="13" Foreground="#DBD5FF" Margin="2,6,0,0"/>
+                            <TextBlock x:Name="BrandVersion" Text="EasyNotebook · 2.0.5" FontSize="13" Foreground="#DBD5FF" Margin="2,6,0,0"/>
                             <TextBlock Text="把每天的便签、待办与天气收进一张卡片。写下一行，剩下的交给时间。"
                                        FontSize="12.5" Foreground="#E6E2FF" TextWrapping="Wrap" LineHeight="21"
                                        Margin="2,16,0,0"/>
@@ -388,9 +388,9 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <StackPanel Grid.Row="0" Margin="34,2,34,0">
-                            <TextBlock Text="安装向导  ·  SETUP" Style="{StaticResource Eyebrow}"/>
-                            <TextBlock Text="准备安装方寸便签" Style="{StaticResource PageTitle}"/>
-                            <TextBlock Style="{StaticResource PageDesc}"
+                            <TextBlock x:Name="WelcomeEyebrow" Text="安装向导  ·  SETUP" Style="{StaticResource Eyebrow}"/>
+                            <TextBlock x:Name="WelcomeTitle" Text="准备安装方寸便签" Style="{StaticResource PageTitle}"/>
+                            <TextBlock x:Name="WelcomeDesc" Style="{StaticResource PageDesc}"
                                        Text="选好安装位置，点击「立即安装」即可完成，全程无需联网。安装只写入当前用户目录，不需要管理员权限。"/>
 
                             <TextBlock Text="安装位置" Style="{StaticResource FieldLabel}" Margin="0,22,0,0"/>
@@ -459,7 +459,7 @@
                                 </Grid>
                             </Border>
                         </StackPanel>
-                        <TextBlock Grid.Row="1" Margin="34,0,34,22" Text="方寸便签 安装程序 · 2.0.0"
+                        <TextBlock x:Name="ProgressFooter" Grid.Row="1" Margin="34,0,34,22" Text="方寸便签 安装程序 · 2.0.5"
                                    FontSize="11.5" Foreground="{StaticResource Muted}"/>
                     </Grid>
 

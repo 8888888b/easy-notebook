@@ -11,9 +11,10 @@
     <RootNamespace>EasyNotebookSetup</RootNamespace>
     <ApplicationIcon>..\..\Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>2.0.0</Version>
-    <FileVersion>2.0.0.0</FileVersion>
-    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <SetupVersion Condition="'$(SetupVersion)' == ''">2.0.5</SetupVersion>
+    <Version>$(SetupVersion)</Version>
+    <FileVersion>$(SetupVersion).0</FileVersion>
+    <AssemblyVersion>$(SetupVersion).0</AssemblyVersion>
     <Product>方寸便签</Product>
     <AssemblyTitle>方寸便签 安装程序</AssemblyTitle>
     <Company>方寸便签</Company>
@@ -41,6 +42,9 @@
   </ItemGroup>
   <ItemGroup Condition="'$(UninsExe)' != ''">
     <EmbeddedResource Include="$(UninsExe)" LogicalName="unins.exe" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UninsFiles)' != '' And Exists('$(UninsFiles)')">
+    <EmbeddedResource Include="$(UninsFiles)" LogicalName="files.txt" />
   </ItemGroup>
 
 </Project>

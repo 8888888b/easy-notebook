@@ -39,6 +39,7 @@ public sealed partial class TaskbarBandWindow : Window
     private bool _lastEmbedded;
 
     private string _lastClock = string.Empty;
+    private DateTime _lastNoteDay = DateTime.Today;
     private string _lastTitleLine = string.Empty;
     private string _lastWeatherText = string.Empty;
     private bool _lastWeatherOnline;
@@ -322,10 +323,19 @@ public sealed partial class TaskbarBandWindow : Window
     /// <summary>每秒只做一件事：分钟变了才改时间文字。</summary>
     private void RefreshClock()
     {
-        var clock = DateTime.Now.ToString("HH:mm");
-        if (clock == _lastClock) return;
-        _lastClock = clock;
-        ClockText.Text = clock;
+        var now = DateTime.Now;
+        var clock = now.ToString("HH:mm");
+        if (clock != _lastClock)
+        {
+            _lastClock = clock;
+            ClockText.Text = clock;
+        }
+        // 跨天时刷新便签摘要，否则小条会一直停在昨天的第一行
+        if (now.Date != _lastNoteDay)
+        {
+            _lastNoteDay = now.Date;
+            RefreshNote();
+        }
     }
 
     private void RefreshWeather()

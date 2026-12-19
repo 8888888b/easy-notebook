@@ -53,6 +53,7 @@ public sealed class TodoStore
     private readonly string _folder;
     private readonly object _gate = new();
     private List<TodoItem> _today = new();
+    private DateTime _day = DateTime.Today;
 
     public event EventHandler? Changed;
 
@@ -60,26 +61,38 @@ public sealed class TodoStore
     {
         _folder = Path.Combine(rootFolder, "todos");
         Directory.CreateDirectory(_folder);
-        _today = Load(DateTime.Today);
+        _today = Load(_day);
     }
 
     public string Folder => _folder;
 
-    public IReadOnlyList<TodoItem> Today => _today;
+    /// <summary>跨天自动切到新的一天：程序常驻托盘时不能一直抱着昨天的清单。</summary>
+    private void EnsureDayLocked()
+    {
+        var today = DateTime.Today;
+        if (today == _day) return;
+        _day = today;
+        _today = Load(_day);
+    }
+
+    public IReadOnlyList<TodoItem> Today
+    {
+        get { lock (_gate) { EnsureDayLocked(); return _today.ToList(); } }
+    }
 
     public int Total
     {
-        get { lock (_gate) return _today.Count; }
+        get { lock (_gate) { EnsureDayLocked(); return _today.Count; } }
     }
 
     public int Remaining
     {
-        get { lock (_gate) return _today.Count(t => !t.Done); }
+        get { lock (_gate) { EnsureDayLocked(); return _today.Count(t => !t.Done); } }
     }
 
     public int DoneCount
     {
-        get { lock (_gate) return _today.Count(t => t.Done); }
+        get { lock (_gate) { EnsureDayLocked(); return _today.Count(t => t.Done); } }
     }
 
     private string PathFor(DateTime date)
@@ -111,7 +124,7 @@ public sealed class TodoStore
     {
         try
         {
-            var path = PathFor(DateTime.Today);
+            var path = PathFor(_day);
             var tmp = path + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(_today, JsonOptions));
             File.Move(tmp, path, true);
@@ -141,6 +154,7 @@ public sealed class TodoStore
         var item = new TodoItem { Text = value, Priority = priority };
         lock (_gate)
         {
+            EnsureDayLocked();
             _today.Add(item);
             Persist();
         }
@@ -152,6 +166,7 @@ public sealed class TodoStore
     {
         lock (_gate)
         {
+            EnsureDayLocked();
             var item = _today.FirstOrDefault(t => t.Id == id);
             if (item == null) return;
             item.Priority = (item.Priority + 1) % 3;
@@ -166,6 +181,7 @@ public sealed class TodoStore
         {
             lock (_gate)
             {
+                EnsureDayLocked();
                 return _today
                     .OrderBy(t => t.Done)
                     .ThenByDescending(t => t.Priority)
@@ -177,13 +193,14 @@ public sealed class TodoStore
 
     public int UrgentCount
     {
-        get { lock (_gate) return _today.Count(t => !t.Done && t.Priority >= 1); }
+        get { lock (_gate) { EnsureDayLocked(); return _today.Count(t => !t.Done && t.Priority >= 1); } }
     }
 
     public void Toggle(string id)
     {
         lock (_gate)
         {
+            EnsureDayLocked();
             var item = _today.FirstOrDefault(t => t.Id == id);
             if (item == null) return;
             item.Done = !item.Done;
@@ -195,6 +212,7 @@ public sealed class TodoStore
     {
         lock (_gate)
         {
+            EnsureDayLocked();
             var item = _today.FirstOrDefault(t => t.Id == id);
             if (item == null) return;
             _today.Remove(item);
@@ -206,6 +224,7 @@ public sealed class TodoStore
     {
         lock (_gate)
         {
+            EnsureDayLocked();
             if (_today.RemoveAll(t => t.Done) == 0) return;
             Persist();
         }
@@ -216,7 +235,8 @@ public sealed class TodoStore
     {
         lock (_gate)
         {
-            _today = Load(DateTime.Today);
+            _day = DateTime.Today;
+            _today = Load(_day);
         }
         Changed?.Invoke(this, EventArgs.Empty);
     }

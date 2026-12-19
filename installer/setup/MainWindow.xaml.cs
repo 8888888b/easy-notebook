@@ -10,15 +10,25 @@ namespace EasyNotebookSetup
 {
     public partial class MainWindow : Window
     {
+        private const string WelcomeDescText = "选好安装位置，点击「立即安装」即可完成，全程无需联网。安装只写入当前用户目录，不需要管理员权限。";
+
         private readonly bool _uninstallMode;
         private bool _busy;
+        private bool _loadingPath;
         private string _targetDir;
         private Action _afterExit;
+        private string _installedDir;
 
         public MainWindow(string[] args)
         {
             InitializeComponent();
             _uninstallMode = InstallerEngine.IsUninstall(args);
+            BrandVersion.Text = "EasyNotebook · " + InstallerEngine.Version;
+            ProgressFooter.Text = "方寸便签 安装程序 · " + InstallerEngine.Version;
+            PathBox.TextChanged += (_, _) =>
+            {
+                if (!_loadingPath) ValidatePath(true);
+            };
             Closed += (s, e) => { if (_afterExit != null) { var a = _afterExit; _afterExit = null; a(); } };
             if (_uninstallMode) ShowUninstallConfirm();
             else ShowWelcome();
@@ -34,15 +44,56 @@ namespace EasyNotebookSetup
             UninstallPage.Visibility = page == UninstallPage ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        private void ShowWelcome()
+        private void ShowWelcome(string preferredDir = null)
         {
             ShowPage(WelcomePage);
-            PathBox.Text = InstallerEngine.DefaultInstallDir;
+            WelcomePage.IsEnabled = true;
             ErrorText.Visibility = Visibility.Collapsed;
-            DesktopChk.IsChecked = true;
-            StartMenuChk.IsChecked = true;
+
+            _installedDir = InstallerEngine.FindInstalledDir();
+            var installedVersion = InstallerEngine.GetInstalledVersion();
+            bool upgrading = !string.IsNullOrEmpty(_installedDir) && File.Exists(Path.Combine(_installedDir, InstallerEngine.ExeName));
+
+            string target = preferredDir;
+            if (string.IsNullOrEmpty(target))
+                target = upgrading ? _installedDir : InstallerEngine.DefaultInstallDir;
+
+            _loadingPath = true;
+            PathBox.Text = target;
+            _loadingPath = false;
+
+            if (upgrading)
+            {
+                WelcomeEyebrow.Text = "升级 / 修复  ·  UPGRADE";
+                WelcomeTitle.Text = "升级方寸便签";
+                var cur = string.IsNullOrEmpty(installedVersion) ? "旧版本" : "v" + installedVersion;
+                if (string.Equals(installedVersion, InstallerEngine.Version, StringComparison.OrdinalIgnoreCase))
+                {
+                    WelcomeDesc.Text = $"本机已安装 {cur}，将重新写入程序文件进行修复；便签、待办与设置不会受影响。";
+                    InstallBtn.Content = "重新安装";
+                }
+                else
+                {
+                    WelcomeDesc.Text = $"本机已安装 {cur}，将升级到 v{InstallerEngine.Version}；便签、待办与设置都会保留。";
+                    InstallBtn.Content = "立即升级";
+                }
+
+                // 沿用当前的快捷方式偏好，不擅自把取消过的又装回来
+                DesktopChk.IsChecked = InstallerEngine.HasDesktopShortcut;
+                StartMenuChk.IsChecked = InstallerEngine.HasStartMenuShortcut;
+            }
+            else
+            {
+                WelcomeEyebrow.Text = "安装向导  ·  SETUP";
+                WelcomeTitle.Text = "准备安装方寸便签";
+                WelcomeDesc.Text = WelcomeDescText;
+                InstallBtn.Content = "立即安装";
+                DesktopChk.IsChecked = true;
+                StartMenuChk.IsChecked = true;
+            }
+
             LaunchChk.IsChecked = true;
-            UpdateSpaceHint();
+            ValidatePath(false);
         }
 
         private void ShowUninstallConfirm()
@@ -60,7 +111,8 @@ namespace EasyNotebookSetup
             }
             else
             {
-                UninstallWhere.Text = "当前安装位置";
+                var version = InstallerEngine.GetInstalledVersion();
+                UninstallWhere.Text = string.IsNullOrEmpty(version) ? "当前安装位置" : "当前安装位置 · 已安装 v" + version;
                 UninstallPath.Text = _targetDir;
                 RemoveDataChk.IsChecked = false;
             }
@@ -78,6 +130,7 @@ namespace EasyNotebookSetup
             SetAccent(uninstall);
             ShowPage(ProgressPage);
             _busy = true;
+            WelcomePage.IsEnabled = false;
         }
 
         private void SetAccent(bool danger)
@@ -124,58 +177,46 @@ namespace EasyNotebookSetup
             if (!string.IsNullOrEmpty(picked)) PathBox.Text = picked;
         }
 
-        private void UpdateSpaceHint()
+        private void ValidatePath(bool showError)
         {
-            try
+            string normalized;
+            string error = InstallerEngine.ValidateInstallDir(PathBox.Text, out normalized);
+            if (error == null)
             {
-                double needMb = Math.Max(1, Math.Ceiling(GetPayloadSize() / 1048576.0));
-                string text = "需要约 " + needMb.ToString("0") + " MB 空间";
-                string dir = PathBox.Text.Trim();
-                string root = null;
-                try
-                {
-                    if (!string.IsNullOrEmpty(dir)) root = Path.GetPathRoot(Path.GetFullPath(dir));
-                }
-                catch { root = null; }
-                if (string.IsNullOrEmpty(root)) root = Path.GetPathRoot(InstallerEngine.DefaultInstallDir);
-                var drive = new DriveInfo(root);
-                if (drive.IsReady)
-                    text += "，" + root.TrimEnd('\\') + " 当前可用 " + (drive.AvailableFreeSpace / 1073741824.0).ToString("0.0") + " GB。";
-                SpaceHint.Text = text;
+                string spaceError = InstallerEngine.CheckFreeSpace(normalized);
+                if (spaceError != null) error = spaceError;
             }
-            catch
+
+            if (error != null)
             {
-                SpaceHint.Text = "安装需要约 190 MB 可用空间。";
+                InstallBtn.IsEnabled = false;
+                SpaceHint.Text = "请输入或选择一个可用的安装文件夹。";
+                if (showError) ShowError(error);
+                else ErrorText.Visibility = Visibility.Collapsed;
+                return;
             }
+
+            ErrorText.Visibility = Visibility.Collapsed;
+            InstallBtn.IsEnabled = !_busy;
+            SpaceHint.Text = BuildSpaceHint(normalized);
         }
 
-        private static double _payloadSize = -1;
-
-        private static double GetPayloadSize()
+        private static string BuildSpaceHint(string dir)
         {
-            if (_payloadSize >= 0) return _payloadSize;
+            double needMb = Math.Max(1, Math.Ceiling(InstallerEngine.PayloadSizeBytes / 1048576.0));
+            string text = "需要约 " + needMb.ToString("0") + " MB 空间";
             try
             {
-                using (var s = typeof(InstallerEngine).Assembly.GetManifestResourceStream("payload.zip"))
-                using (var zip = new System.IO.Compression.ZipArchive(s, System.IO.Compression.ZipArchiveMode.Read, false))
+                string root = Path.GetPathRoot(Path.GetFullPath(dir));
+                if (!string.IsNullOrEmpty(root))
                 {
-                    double sum = 0;
-                    foreach (var e in zip.Entries) if (!string.IsNullOrEmpty(e.Name)) sum += e.Length;
-                    _payloadSize = sum;
+                    var drive = new DriveInfo(root);
+                    if (drive.IsReady)
+                        text += "，" + root.TrimEnd('\\') + " 当前可用 " + (drive.AvailableFreeSpace / 1073741824.0).ToString("0.0") + " GB。";
                 }
             }
-            catch { _payloadSize = 190 * 1048576; }
-            return _payloadSize;
-        }
-
-        private static string NormalizeDir(string input)
-        {
-            string dir = (input ?? "").Trim().Trim('"');
-            if (dir.Length == 0) return null;
-            string full = Path.GetFullPath(dir);
-            string trimmed = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (trimmed.Length == 0 || Path.GetPathRoot(full).TrimEnd('\\') == trimmed) return null;
-            return trimmed;
+            catch { /* ignore */ }
+            return text;
         }
 
         private void ShowError(string message)
@@ -188,12 +229,19 @@ namespace EasyNotebookSetup
         {
             if (_busy) return;
             ErrorText.Visibility = Visibility.Collapsed;
+
             string dir;
-            try { dir = NormalizeDir(PathBox.Text); }
-            catch (Exception) { dir = null; }
-            if (dir == null)
+            string invalid = InstallerEngine.ValidateInstallDir(PathBox.Text, out dir);
+            if (invalid != null)
             {
-                ShowError("请选择一个有效的安装文件夹，不能直接安装到磁盘根目录。");
+                ShowError(invalid);
+                return;
+            }
+
+            string spaceError = InstallerEngine.CheckFreeSpace(dir);
+            if (spaceError != null)
+            {
+                ShowError(spaceError);
                 return;
             }
 
@@ -237,6 +285,9 @@ namespace EasyNotebookSetup
                 case "extract":
                     ProgressTitle.Text = "正在写入文件";
                     break;
+                case "cleanup":
+                    ProgressTitle.Text = "正在清理旧版本文件";
+                    break;
                 case "shortcut":
                     ProgressTitle.Text = "正在创建快捷方式";
                     break;
@@ -272,9 +323,8 @@ namespace EasyNotebookSetup
             {
                 InstallerEngine.Log("install failed: " + error);
                 _busy = false;
-                ShowPage(WelcomePage);
-                UpdateSpaceHint();
-                ShowError("安装失败：" + error.Message + "（详情见 " + InstallerEngine.LogPath + "）");
+                ShowWelcome(opts.Dir);
+                ShowError("安装失败：" + error.Message + (error.Message.Contains(InstallerEngine.LogPath) ? "" : "（详情见 " + InstallerEngine.LogPath + "）"));
                 return;
             }
 
@@ -293,18 +343,9 @@ namespace EasyNotebookSetup
 
         private bool LaunchApp(string dir)
         {
-            try
-            {
-                string exe = Path.Combine(dir, InstallerEngine.ExeName);
-                if (!File.Exists(exe)) return false;
-                Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = dir, UseShellExecute = true });
-                return true;
-            }
-            catch (Exception ex)
-            {
-                InstallerEngine.Log("launch failed: " + ex.Message);
-                return false;
-            }
+            if (InstallerEngine.LaunchApp(dir)) return true;
+            InstallerEngine.Log("launch failed for " + dir);
+            return false;
         }
 
         private void OnLaunchClick(object sender, RoutedEventArgs e)

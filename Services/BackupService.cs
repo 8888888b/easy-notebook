@@ -29,7 +29,7 @@ public sealed class ExportService
         var sb = new StringBuilder();
         sb.AppendLine($"# {date:yyyy 年 M 月 d 日} {WeekText(date)}");
         sb.AppendLine();
-        sb.AppendLine(string.IsNullOrWhiteSpace(text) ? "_（这一天没有写东西）_" : text.Trim());
+        sb.AppendLine(string.IsNullOrWhiteSpace(text) ? "_（这一天没有写东西）_" : NoteStore.ToCrLf(text).Trim());
         sb.AppendLine();
         File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
         return path;
@@ -51,7 +51,7 @@ public sealed class ExportService
         {
             sb.AppendLine($"## {digest.Date:yyyy-MM-dd} {digest.DayText} · {digest.CountText}".TrimEnd(' ', '·'));
             sb.AppendLine();
-            sb.AppendLine(string.IsNullOrWhiteSpace(digest.Text) ? "_（空）_" : digest.Text.Trim());
+            sb.AppendLine(string.IsNullOrWhiteSpace(digest.Text) ? "_（空）_" : NoteStore.ToCrLf(digest.Text).Trim());
             sb.AppendLine();
         }
 
@@ -157,17 +157,29 @@ public sealed class BackupService
         return target;
     }
 
-    /// <summary>把一份备份解回数据目录，覆盖同名文件。</summary>
+    /// <summary>
+    /// 把一份备份解回数据目录，覆盖同名文件。
+    /// 只接受 Included 里列出的目录/文件，并校验解压路径仍在数据目录内（防 zip 路径穿越）。
+    /// </summary>
     public void Restore(string backupPath)
     {
-        var root = Path.GetDirectoryName(Folder) ?? Folder;
+        var root = Path.GetFullPath(Path.GetDirectoryName(Folder) ?? Folder);
+        var rootPrefix = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         using var zip = ZipFile.OpenRead(backupPath);
         foreach (var entry in zip.Entries)
         {
             if (string.IsNullOrEmpty(entry.Name)) continue;
-            if (entry.FullName.StartsWith("backup/", StringComparison.OrdinalIgnoreCase)) continue;
 
-            var destination = Path.Combine(root, entry.FullName.Replace('/', Path.DirectorySeparatorChar));
+            var name = entry.FullName.Replace('\\', '/');
+            if (name.StartsWith("backup/", StringComparison.OrdinalIgnoreCase)) continue;
+
+            var first = name.Split('/')[0];
+            if (!Included.Contains(first, StringComparer.OrdinalIgnoreCase)) continue;
+
+            var destination = Path.GetFullPath(Path.Combine(root, name.Replace('/', Path.DirectorySeparatorChar)));
+            if (!destination.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+            if (string.Equals(destination, root, StringComparison.OrdinalIgnoreCase)) continue;
+
             Directory.CreateDirectory(Path.GetDirectoryName(destination) ?? root);
             entry.ExtractToFile(destination, true);
         }

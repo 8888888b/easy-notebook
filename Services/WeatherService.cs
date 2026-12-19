@@ -373,8 +373,8 @@ public sealed class WeatherService : IDisposable
             City = location.City,
             Latitude = location.Latitude,
             Longitude = location.Longitude,
-            Temperature = Math.Round(temp),
-            Apparent = Math.Round(apparent),
+            Temperature = CleanZero(temp),
+            Apparent = CleanZero(apparent),
             Humidity = (int)Math.Round(humidity),
             WmoCode = code,
             Condition = condition,
@@ -387,6 +387,13 @@ public sealed class WeatherService : IDisposable
             UpdatedAt = DateTime.Now,
             Online = true
         };
+    }
+
+    /// <summary>四舍五入到整数并消除 -0.0（否则界面上会出现「-0°」）。</summary>
+    private static double CleanZero(double value)
+    {
+        var rounded = Math.Round(value);
+        return rounded == 0 ? 0 : rounded;
     }
 
     private static async Task<(int Aqi, double Pm25)?> FetchAirAsync(GeoPoint location)

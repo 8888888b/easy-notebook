@@ -275,10 +275,23 @@
                             Tag="10"
                             Checked="OnNavChecked"
                             Style="{StaticResource NavItem}">
-                            <StackPanel Orientation="Horizontal">
-                                <FontIcon Glyph="&#xE946;" Style="{StaticResource NavItemIcon}" />
-                                <TextBlock Style="{StaticResource NavItemText}" Text="关于" />
-                            </StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal">
+                                    <FontIcon Glyph="&#xE946;" Style="{StaticResource NavItemIcon}" />
+                                    <TextBlock Style="{StaticResource NavItemText}" Text="关于" />
+                                </StackPanel>
+                                <Border
+                                    x:Name="UpdateNavBadge"
+                                    Grid.Column="1"
+                                    Style="{StaticResource NavBadge}"
+                                    Visibility="Collapsed">
+                                    <TextBlock Style="{StaticResource NavBadgeText}" Text="新" />
+                                </Border>
+                            </Grid>
                         </RadioButton>
                     </StackPanel>
                 </ScrollViewer>
@@ -343,16 +356,78 @@
                         Click="OnOpenRepo"
                         ToolTipService.ToolTip="在 GitHub 上查看">
                         <TextBlock
+                            x:Name="FooterVersionText"
                             FontFamily="{StaticResource UiFont}"
                             FontSize="11"
                             Foreground="{ThemeResource TextTertiaryBrush}"
-                            Text="v2.0.0 · 本地存储 · 开源" />
+                            Text="v2.0.5 · 本地存储 · 开源" />
                     </Button>
                 </StackPanel>
             </Grid>
 
             <!-- ============ 页面容器 ============ -->
             <Grid Grid.Column="1" Padding="0,0,24,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- 更新提示横幅：发现新版本时出现在所有页面顶部 -->
+                <Border
+                    x:Name="UpdateBanner"
+                    Grid.Row="0"
+                    Margin="0,2,0,8"
+                    Padding="14,10"
+                    CornerRadius="{ThemeResource CardCornerRadius}"
+                    Background="{ThemeResource SettingsCardBgBrush}"
+                    BorderBrush="{ThemeResource CardBorderBrush}"
+                    BorderThickness="1"
+                    Visibility="Collapsed">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon
+                            VerticalAlignment="Center"
+                            FontSize="16"
+                            Foreground="{ThemeResource AccentBrush}"
+                            Glyph="&#xE896;" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                            <TextBlock
+                                x:Name="UpdateBannerTitle"
+                                FontFamily="{StaticResource UiFont}"
+                                FontSize="13"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource TextPrimaryBrush}"
+                                Text="发现新版本" />
+                            <TextBlock
+                                x:Name="UpdateBannerText"
+                                FontFamily="{StaticResource UiFont}"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextSecondaryBrush}"
+                                Text=""
+                                TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <Button
+                            x:Name="UpdateBannerAction"
+                            Grid.Column="2"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource SettingButton}"
+                            Click="OnUpdateBannerActionClick"
+                            Content="立即更新" />
+                        <Button
+                            Grid.Column="3"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource SettingButton}"
+                            Click="OnUpdateBannerLaterClick"
+                            Content="稍后" />
+                    </Grid>
+                </Border>
+
+                <Grid Grid.Row="1">
 
                 <!-- ===== 便签 ===== -->
                 <Grid
@@ -3104,7 +3179,87 @@
                     VerticalScrollMode="Auto">
                     <StackPanel Margin="0,2,0,24">
                         <TextBlock Style="{StaticResource PageTitle}" Text="关于" />
-                        <TextBlock Style="{StaticResource PageSubtitle}" Text="方寸便签 2.0.0 · WinUI 3 · MIT 许可" />
+                        <TextBlock x:Name="AboutSubtitle" Style="{StaticResource PageSubtitle}" Text="方寸便签 2.0.5 · WinUI 3 · MIT 许可" />
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="更新" />
+
+                        <Border Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                                <Grid Style="{StaticResource SettingRow}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="版本与更新" />
+                                        <TextBlock
+                                            x:Name="UpdateStatusText"
+                                            Style="{StaticResource SettingDesc}"
+                                            Text="启动后会自动检查新版本。" />
+                                    </StackPanel>
+                                    <Button
+                                        x:Name="UpdateActionButton"
+                                        Grid.Column="1"
+                                        Style="{StaticResource SettingButton}"
+                                        Click="OnUpdateActionClick"
+                                        Content="检查更新" />
+                                </Grid>
+
+                                <Border Style="{StaticResource SettingDivider}" />
+
+                                <Grid Style="{StaticResource SettingRow}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="自动检查更新" />
+                                        <TextBlock
+                                            Style="{StaticResource SettingDesc}"
+                                            Text="每天检查一次 GitHub 发布页；发现新版本会自动下载，安装前仍会征求你的同意。" />
+                                    </StackPanel>
+                                    <ToggleSwitch
+                                        x:Name="AutoUpdateSwitch"
+                                        Grid.Column="1"
+                                        Style="{StaticResource SettingSwitch}" />
+                                </Grid>
+
+                                <StackPanel x:Name="UpdateDetailPanel" Visibility="Collapsed">
+                                    <Border Style="{StaticResource SettingDivider}" />
+                                    <StackPanel Padding="16,14" Spacing="10">
+                                        <TextBlock
+                                            x:Name="UpdateTitleText"
+                                            FontFamily="{StaticResource UiFont}"
+                                            FontSize="14"
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource TextPrimaryBrush}"
+                                            Text="" />
+                                        <ProgressBar
+                                            x:Name="UpdateProgressBar"
+                                            Minimum="0"
+                                            Maximum="100"
+                                            Value="0"
+                                            Visibility="Collapsed" />
+                                        <TextBlock
+                                            x:Name="UpdateNotesText"
+                                            Style="{StaticResource SettingDesc}"
+                                            Margin="0"
+                                            Text="" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button
+                                                Style="{StaticResource SettingButton}"
+                                                Click="OnUpdateReleaseClick"
+                                                Content="查看发布页" />
+                                            <Button
+                                                x:Name="UpdateLaterButton"
+                                                Style="{StaticResource SettingButton}"
+                                                Click="OnUpdateLaterClick"
+                                                Content="稍后提醒" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
 
                         <TextBlock Style="{StaticResource SectionHeader}" Text="应用" />
 
@@ -3212,6 +3367,7 @@
                         </Border>
                     </StackPanel>
                 </ScrollViewer>
+                </Grid>
             </Grid>
         </Grid>
 

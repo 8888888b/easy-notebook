@@ -209,7 +209,7 @@ public sealed class AiService
             {
                 case "preset":
                     var preset = PresetById(s.AiPreset);
-                    var model = string.IsNullOrWhiteSpace(s.AiModel) ? preset?.Model ?? "默认模型" : s.AiModel.Trim();
+                    var model = string.IsNullOrWhiteSpace(s.AiPresetModel) ? preset?.Model ?? "默认模型" : s.AiPresetModel.Trim();
                     return (preset?.Name.Split('（')[0] ?? "免费接口") + " · " + model;
                 case "custom":
                     var custom = string.IsNullOrWhiteSpace(s.AiModel) ? "默认模型" : s.AiModel.Trim();
@@ -260,7 +260,7 @@ public sealed class AiService
                     Name = preset.Name.Split('（')[0],
                     Url = preset.Url,
                     Key = key,
-                    Model = string.IsNullOrWhiteSpace(s.AiModel) ? preset.Model : s.AiModel.Trim(),
+                    Model = string.IsNullOrWhiteSpace(s.AiPresetModel) ? preset.Model : s.AiPresetModel.Trim(),
                     TimeoutSeconds = 40
                 });
             }
@@ -582,7 +582,7 @@ public sealed class AiService
         var todos = _todos.Today;
         // 天气只区分「有没有拿到」：拿到了会再生成一次，之后不再因为 10 分钟刷新反复请求
         var weather = _weather.Current is null ? "0" : "1";
-        return $"{DateTime.Today:yyyyMMdd}|{hash}|{todos.Count}/{todos.Count(t => t.Done)}|{weather}|{_settings.Current.AiProvider}|{_settings.Current.AiPreset}|{_settings.Current.AiModel}";
+        return $"{DateTime.Today:yyyyMMdd}|{hash}|{todos.Count}/{todos.Count(t => t.Done)}|{weather}|{_settings.Current.AiProvider}|{_settings.Current.AiPreset}|{_settings.Current.AiPresetModel}|{_settings.Current.AiModel}";
     }
 
     /// <summary>接口不可用时的兜底：按天气 / 待办 / 笔记 / 星座拼一条可读的提醒。</summary>

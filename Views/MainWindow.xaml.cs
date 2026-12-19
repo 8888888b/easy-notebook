@@ -57,6 +57,9 @@ public sealed partial class MainWindow : Window
     private readonly DailyInfoService _dailyInfo = new();
     private readonly ExportService _export;
     private readonly BackupService _backup;
+    private readonly UpdateService _update;
+    private bool _updateClosed;
+    private bool _updateInstalling;
 
     private readonly DispatcherTimer _saveTimer = new();
     private readonly DispatcherTimer _weatherTimer = new();
@@ -108,6 +111,7 @@ public sealed partial class MainWindow : Window
     private string _historyFilter = string.Empty;
     private int _page = PageNoteIndex;
     private DateTime _currentDay = DateTime.Today;
+    private DateTime _noteDay = DateTime.Today;
 
     public MainWindow(
         SettingsService settingsService,
@@ -129,6 +133,7 @@ public sealed partial class MainWindow : Window
         _chatPath = Path.Combine(settingsService.Folder, "ai-chat.json");
         _export = new ExportService(settingsService.Folder);
         _backup = new BackupService(settingsService.Folder);
+        _update = App.Current.Update;
 
         Title = "方寸便签";
         ExtendsContentIntoTitleBar = true;
@@ -180,6 +185,10 @@ public sealed partial class MainWindow : Window
         UpdateThemeTiles();
         UpdateFocusUi();
         RefreshToolsPage();
+        AboutSubtitle.Text = $"方寸便签 {AppInfo.VersionText} · WinUI 3 · MIT 许可";
+        FooterVersionText.Text = $"{AppInfo.DisplayVersion} · 本地存储 · 开源";
+        RefreshUpdateUi();
+        _update.Changed += OnUpdateChanged;
         GoToPage(PageNoteIndex);
 
         AppWindow.Closing += OnAppWindowClosing;
@@ -210,6 +219,7 @@ public sealed partial class MainWindow : Window
         BandSwitch.Toggled += (_, _) => SaveWindowModes();
         BandSideCombo.SelectionChanged += OnBandSideChanged;
         ZodiacCombo.SelectionChanged += OnZodiacChanged;
+        AutoUpdateSwitch.Toggled += (_, _) => SaveAutoUpdate();
         AiSwitch.Toggled += OnAiToggled;
         AiProviderCombo.SelectionChanged += OnAiProviderChanged;
         AiPresetCombo.SelectionChanged += OnPresetChanged;
@@ -342,6 +352,13 @@ public sealed partial class MainWindow : Window
             case PageThemeIndex:
                 UpdateThemeTiles();
                 break;
+            case PageAboutIndex:
+                RefreshUpdateUi();
+                if (_update.Stage == UpdateStage.Idle && _update.IsAutoCheckDue())
+                {
+                    _ = CheckForUpdatesAsync(false);
+                }
+                break;
         }
     }
 
@@ -371,8 +388,9 @@ public sealed partial class MainWindow : Window
 
     private void LoadNote()
     {
+        _noteDay = DateTime.Today;
         _suppressTextChanged = true;
-        NoteBox.Text = _noteStore.LoadToday();
+        NoteBox.Text = _noteStore.Load(_noteDay);
         _suppressTextChanged = false;
         UpdateWordCount();
         UpdateSaveStatus();
@@ -406,13 +424,14 @@ public sealed partial class MainWindow : Window
         var text = NoteBox.Text ?? string.Empty;
 
         // 空白的便签不要落盘：否则关一次窗口就多出一个空的 yyyy-MM-dd.md
-        if (text.Length == 0 && !File.Exists(_noteStore.TodayPath))
+        if (text.Length == 0 && !_noteStore.ExistsFor(_noteDay))
         {
             UpdateSaveStatus();
             return;
         }
 
-        _noteStore.SaveToday(text, this);
+        // 写到「正在编辑的那一天」：跨过午夜后的延迟保存仍落在前一天
+        _noteStore.SaveFor(_noteDay, text, this);
         UpdateSaveStatus();
     }
 
@@ -775,6 +794,7 @@ public sealed partial class MainWindow : Window
         _suppressSettingsEvents = true;
         AiPresetModelBox.Text = preset.Model;
         _suppressSettingsEvents = false;
+        _settingsService.Update(s => s.AiPresetModel = preset.Model);
 
         AiPresetHint.Text = $"默认模型 {preset.Model}，额度用完会自动退回内置线路。";
         AiPresetKeyHint.Text = $"没有 key 可以去 {preset.ApplyUrl} 免费申请；key 只写进本机的 settings.json。";
@@ -802,7 +822,7 @@ public sealed partial class MainWindow : Window
             {
                 s.AiPreset = preset.Id;
                 s.AiPresetKey = AiPresetKeyBox.Password ?? string.Empty;
-                s.AiModel = (AiPresetModelBox.Text ?? string.Empty).Trim();
+                s.AiPresetModel = (AiPresetModelBox.Text ?? string.Empty).Trim();
             }
             else if (mode == "custom")
             {
@@ -935,6 +955,7 @@ public sealed partial class MainWindow : Window
         if (text.Length == 0) return;
 
         ChatInput.Text = string.Empty;
+        FlushNote();
         _chatBusy = true;
         ChatSendButton.IsEnabled = false;
 
@@ -1428,6 +1449,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        FlushNote();
         if (_askBusy) return;
         _askBusy = true;
         HistoryAskButton.IsEnabled = false;
@@ -1655,6 +1677,7 @@ public sealed partial class MainWindow : Window
         var raw = (PaletteBox.Text ?? string.Empty).Trim();
         if (raw.Length == 0 || _paletteThinking) return;
 
+        FlushNote();
         _paletteThinking = true;
         _paletteHideCts?.Cancel();
         PaletteBusy.Visibility = Visibility.Visible;
@@ -2204,11 +2227,15 @@ public sealed partial class MainWindow : Window
     {
         if (DateTime.Today != _currentDay)
         {
+            // 先把昨天的内容按昨天日期落盘，再切到今天的新页
+            FlushNote();
             _currentDay = DateTime.Today;
             LoadNote();
             _todoStore.Reload();
             RenderTodos();
             LoadHistory();
+            // 日期、农历、星座、黄历要立刻换到新的一天，不能等天气请求（断网时可能要拖很久）
+            RefreshInfo();
 
             // 新的一天：清空对话记录，重新生成建议、计划与复盘
             _chatStore.Clear();
@@ -2392,6 +2419,7 @@ public sealed partial class MainWindow : Window
         AlmanacSwitch.IsOn = _settings.ShowAlmanac;
         AlwaysOnTopSwitch.IsOn = _settings.AlwaysOnTop;
         StartupSwitch.IsOn = _settings.LaunchAtStartup;
+        AutoUpdateSwitch.IsOn = _settings.AutoCheckUpdate;
         DesktopSwitch.IsOn = _settings.ShowDesktopWidget;
         BandSwitch.IsOn = _settings.ShowTaskbarBand;
 
@@ -2442,7 +2470,7 @@ public sealed partial class MainWindow : Window
         AiPresetCombo.SelectedIndex = presetIndex >= 0 ? presetIndex : 0;
         var activePreset = presets[Math.Max(0, AiPresetCombo.SelectedIndex)];
         AiPresetKeyBox.Password = _settings.AiPresetKey ?? string.Empty;
-        AiPresetModelBox.Text = string.IsNullOrWhiteSpace(_settings.AiModel) ? activePreset.Model : _settings.AiModel;
+        AiPresetModelBox.Text = string.IsNullOrWhiteSpace(_settings.AiPresetModel) ? activePreset.Model : _settings.AiPresetModel;
         AiPresetHint.Text = $"默认模型 {activePreset.Model}，额度用完会自动退回内置线路。";
         AiPresetKeyHint.Text = $"没有 key 可以去 {activePreset.ApplyUrl} 免费申请；key 只写进本机的 settings.json。";
 
@@ -2749,6 +2777,7 @@ public sealed partial class MainWindow : Window
         WindowHelper.BringToFront(this);
         _ = RefreshWeatherAsync(false);
         RefreshInfo();
+        RefreshUpdateUi();
     }
 
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
@@ -2797,6 +2826,8 @@ public sealed partial class MainWindow : Window
         _breakdownCts?.Cancel();
         _paletteCts?.Cancel();
         _paletteHideCts?.Cancel();
+        _updateClosed = true;
+        _update.Changed -= OnUpdateChanged;
         _noteStore.NoteChanged -= OnExternalNoteChanged;
         _weatherService.Updated -= OnWeatherUpdated;
         AppWindow.Closing -= OnAppWindowClosing;
@@ -2941,4 +2972,222 @@ public sealed partial class MainWindow : Window
     }
 
     private void OnOpenQuickNote(object sender, RoutedEventArgs e) => App.Current.ShowQuickNote();
+
+    // ---------------- 自动更新 ----------------
+
+    private void OnUpdateChanged(object? sender, EventArgs e)
+    {
+        if (_updateClosed) return;
+        DispatcherQueue.TryEnqueue(RefreshUpdateUi);
+    }
+
+    private void SaveAutoUpdate()
+    {
+        if (_suppressSettingsEvents) return;
+        var on = AutoUpdateSwitch.IsOn;
+        if (on == _settings.AutoCheckUpdate) return;
+
+        // 只写设置与盘，不触发整轮 SyncShell（控制面板会自己刷新）
+        _settingsService.UpdateQuiet(s => s.AutoCheckUpdate = on);
+        if (on && _update.Stage == UpdateStage.Idle)
+        {
+            _ = CheckForUpdatesAsync(true);
+        }
+        else
+        {
+            RefreshUpdateUi();
+        }
+    }
+
+    private async Task CheckForUpdatesAsync(bool userInitiated)
+    {
+        try
+        {
+            var info = await _update.CheckAsync(userInitiated);
+            if (info != null && _update.Stage == UpdateStage.Available)
+            {
+                try
+                {
+                    await _update.DownloadAsync();
+                }
+                catch (OperationCanceledException)
+                {
+                    // 退出或超时
+                }
+                catch (Exception ex)
+                {
+                    Log.Error("update download", ex);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("update check", ex);
+        }
+        RefreshUpdateUi();
+    }
+
+    private async void OnUpdateActionClick(object sender, RoutedEventArgs e) => await HandleUpdateActionAsync();
+
+    private async Task HandleUpdateActionAsync()
+    {
+        switch (_update.Stage)
+        {
+            case UpdateStage.Ready:
+                await InstallUpdateAsync();
+                break;
+            case UpdateStage.Available:
+                try { await _update.DownloadAsync(); }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) { Log.Error("update download", ex); }
+                RefreshUpdateUi();
+                break;
+            case UpdateStage.Checking:
+            case UpdateStage.Downloading:
+            case UpdateStage.Installing:
+                break;
+            default:
+                await CheckForUpdatesAsync(true);
+                break;
+        }
+    }
+
+    private async Task InstallUpdateAsync()
+    {
+        if (_updateInstalling || _update.Stage != UpdateStage.Ready) return;
+        _updateInstalling = true;
+        RefreshUpdateUi();
+        try
+        {
+            FlushNote();
+            PersistGlass();
+            Log.Trace("update: install requested stage=" + _update.Stage + " ready=" + _update.ReadyPath + " installed=" + _update.IsInstalled);
+            var started = await _update.ApplyAndExitAsync();
+            Log.Trace("update: apply returned " + started);
+            if (started)
+            {
+                // 安装程序 / 升级脚本会等本进程退出后接管，这里直接退出
+                App.Current.ExitApp();
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("update install", ex);
+        }
+        finally
+        {
+            _updateInstalling = false;
+        }
+        RefreshUpdateUi();
+    }
+
+    private async void OnUpdateBannerActionClick(object sender, RoutedEventArgs e)
+    {
+        if (_update.Stage == UpdateStage.Ready || _update.Stage == UpdateStage.Available)
+        {
+            await HandleUpdateActionAsync();
+            return;
+        }
+        GoToPage(PageAboutIndex);
+    }
+
+    private void OnUpdateBannerLaterClick(object sender, RoutedEventArgs e)
+    {
+        _update.SkipCurrent();
+        RefreshUpdateUi();
+    }
+
+    private void OnUpdateLaterClick(object sender, RoutedEventArgs e)
+    {
+        _update.SkipCurrent();
+        RefreshUpdateUi();
+    }
+
+    private void OnUpdateReleaseClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var url = _update.Latest?.ReleaseUrl;
+            if (string.IsNullOrWhiteSpace(url)) url = AppInfo.RepoUrl + "/releases";
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = url,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Error("open release", ex);
+        }
+    }
+
+    /// <summary>把更新服务的状态同步到顶部横幅、导航徽标与关于页卡片。</summary>
+    private void RefreshUpdateUi()
+    {
+        if (UpdateBanner is null || UpdateActionButton is null) return;
+
+        var u = _update;
+        var info = u.Latest;
+        var showBanner = u.ShouldPrompt && info != null;
+
+        UpdateBanner.Visibility = showBanner ? Visibility.Visible : Visibility.Collapsed;
+        UpdateNavBadge.Visibility = showBanner ? Visibility.Visible : Visibility.Collapsed;
+
+        if (showBanner && info != null)
+        {
+            UpdateBannerTitle.Text = u.Stage switch
+            {
+                UpdateStage.Ready => $"新版本 {info.Tag} 已就绪",
+                UpdateStage.Downloading => $"正在下载新版本 {info.Tag}",
+                UpdateStage.Installing => $"正在准备升级到 {info.Tag}",
+                _ => $"发现新版本 {info.Tag}"
+            };
+            UpdateBannerText.Text = u.Stage switch
+            {
+                UpdateStage.Downloading => $"{u.Progress * 100:0}% · 下载完成后可一键重启更新",
+                UpdateStage.Ready => "已下载并校验完成，重启即可完成升级",
+                UpdateStage.Installing => "即将退出并自动完成升级",
+                _ => $"当前 {AppInfo.DisplayVersion} · 正在准备下载更新包"
+            };
+            UpdateBannerAction.Content = u.Stage == UpdateStage.Ready ? "立即更新" : "查看详情";
+            UpdateBannerAction.IsEnabled = u.Stage != UpdateStage.Installing;
+        }
+
+        // 关于页卡片
+        UpdateStatusText.Text = u.Message;
+        UpdateActionButton.Content = u.Stage switch
+        {
+            UpdateStage.Checking => "正在检查…",
+            UpdateStage.Downloading => "下载中…",
+            UpdateStage.Ready => "立即更新并重启",
+            UpdateStage.Installing => "正在准备…",
+            UpdateStage.Failed => "重试",
+            _ => "检查更新"
+        };
+        UpdateActionButton.IsEnabled = u.Stage is not (UpdateStage.Checking or UpdateStage.Downloading or UpdateStage.Installing);
+
+        var hasDetail = info != null && u.Stage is UpdateStage.Available or UpdateStage.Downloading or UpdateStage.Ready or UpdateStage.Installing or UpdateStage.Failed;
+        UpdateDetailPanel.Visibility = hasDetail ? Visibility.Visible : Visibility.Collapsed;
+        if (hasDetail && info != null)
+        {
+            var title = string.IsNullOrWhiteSpace(info.Title) ? info.Tag : info.Title;
+            if (!title.Contains(info.VersionText, StringComparison.OrdinalIgnoreCase)) title = $"{title} · {info.Tag}";
+            UpdateTitleText.Text = info.PublishedAt > DateTime.MinValue
+                ? $"{title} · {info.PublishedAt:yyyy-MM-dd} 发布"
+                : title;
+
+            UpdateProgressBar.Visibility = u.Stage is UpdateStage.Downloading or UpdateStage.Installing
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            UpdateProgressBar.Value = Math.Clamp(u.Progress * 100, 0, 100);
+
+            var notes = UpdateService.FormatReleaseNotes(info.Notes);
+            UpdateNotesText.Text = notes.Length == 0 ? "这个版本没有附带更新说明。" : notes;
+            UpdateNotesText.Visibility = Visibility.Visible;
+
+            UpdateLaterButton.Visibility = u.IsSkipped(info) ? Visibility.Collapsed : Visibility.Visible;
+            UpdateLaterButton.IsEnabled = u.Stage is UpdateStage.Available or UpdateStage.Downloading or UpdateStage.Ready or UpdateStage.Installing;
+        }
+    }
 }

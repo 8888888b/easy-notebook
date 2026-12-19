@@ -57,6 +57,7 @@ public sealed partial class WidgetWindow : Window
     private bool _settingsOpen;
     private string _currentText = string.Empty;
     private DateTime _currentDay = DateTime.Today;
+    private DateTime _noteDay = DateTime.Today;
     private Storyboard? _settingsStory;
 
     public WidgetWindow(
@@ -232,7 +233,8 @@ public sealed partial class WidgetWindow : Window
 
     private void LoadNote()
     {
-        _currentText = _noteStore.LoadToday();
+        _noteDay = DateTime.Today;
+        _currentText = _noteStore.Load(_noteDay);
         _suppressTextChanged = true;
         NoteBox.Text = _currentText;
         _suppressTextChanged = false;
@@ -254,8 +256,15 @@ public sealed partial class WidgetWindow : Window
         _saveTimer.Stop();
         var text = NoteBox.Text ?? string.Empty;
         if (text == _currentText) return;
+        // 空便签不落盘，免得留下空的 yyyy-MM-dd.md
+        if (text.Length == 0 && !_noteStore.ExistsFor(_noteDay))
+        {
+            _currentText = text;
+            UpdateSaveStatus("今日新页");
+            return;
+        }
         _currentText = text;
-        _noteStore.SaveToday(text, this);
+        _noteStore.SaveFor(_noteDay, text, this);
         UpdateSaveStatus("已保存");
         ScheduleAiBrief();
     }
@@ -263,6 +272,13 @@ public sealed partial class WidgetWindow : Window
     private void OnExternalNoteChanged(object? sender, NoteChangedEventArgs e)
     {
         if (ReferenceEquals(e.Source, this)) return;
+        // 别的窗口写入了新一天的内容：先切到新的一天，别把今天的内容写回昨天的文件
+        if (DateTime.Today != _noteDay)
+        {
+            _noteDay = DateTime.Today;
+            _currentDay = _noteDay;
+            RefreshDaily();
+        }
         _suppressTextChanged = true;
         NoteBox.Text = e.Text;
         _suppressTextChanged = false;
@@ -292,7 +308,10 @@ public sealed partial class WidgetWindow : Window
 
         if (now.Date != _currentDay)
         {
+            // 先把昨天尚未保存的内容按昨天日期落盘，再载入今天的新页
+            FlushSave();
             _currentDay = now.Date;
+            LoadNote();
             RefreshDaily();
             _ = RefreshAiCardAsync(true);
         }
@@ -503,7 +522,7 @@ public sealed partial class WidgetWindow : Window
     {
         var theme = _settings.Theme switch
         {
-            "light" => ElementTheme.Light,
+            "light" or "liquid" => ElementTheme.Light,
             "dark" => ElementTheme.Dark,
             _ => ElementTheme.Default
         };
@@ -524,7 +543,7 @@ public sealed partial class WidgetWindow : Window
     private bool IsDarkNow()
     {
         if (_settings.Theme == "dark") return true;
-        if (_settings.Theme == "light") return false;
+        if (_settings.Theme is "light" or "liquid") return false;
         return Application.Current.RequestedTheme == ApplicationTheme.Dark;
     }
 
@@ -556,10 +575,11 @@ public sealed partial class WidgetWindow : Window
             ThemeCombo.Items.Add("跟随系统");
             ThemeCombo.Items.Add("浅色");
             ThemeCombo.Items.Add("深色");
+            ThemeCombo.Items.Add("毛玻璃");
         }
-        ThemeCombo.SelectedIndex = _settings.Theme switch { "light" => 1, "dark" => 2, _ => 0 };
+        ThemeCombo.SelectedIndex = _settings.Theme switch { "light" => 1, "dark" => 2, "liquid" => 3, _ => 0 };
 
-        VersionText.Text = "方寸便签 · 1.5 · " + _noteStore.NotesFolder;
+        VersionText.Text = $"方寸便签 · {AppInfo.VersionText} · " + _noteStore.NotesFolder;
         _suppressSettingsEvents = false;
     }
 
@@ -592,32 +612,13 @@ public sealed partial class WidgetWindow : Window
     private void OnThemeChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressSettingsEvents) return;
-        var value = ThemeCombo.SelectedIndex switch { 1 => "light", 2 => "dark", _ => "system" };
+        var value = ThemeCombo.SelectedIndex switch { 1 => "light", 2 => "dark", 3 => "liquid", _ => "system" };
         if (value == _settings.Theme) return;
 
-        _settingsService.Update(s => s.Theme = value);
-        ApplyTheme();
-        RestartApp();
-    }
-
-    /// <summary>主题切换涉及原生文本控件的配色，重启进程保证整体一致。</summary>
-    private void RestartApp()
-    {
         FlushSave();
-        try
-        {
-            var exe = Environment.ProcessPath;
-            if (!string.IsNullOrEmpty(exe))
-            {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = exe,
-                    UseShellExecute = true
-                });
-            }
-        }
-        catch { /* ignore */ }
-        App.Current.ExitApp();
+        _settingsService.Update(s => s.Theme = value);
+        // 走统一的 Restart：它先交出单实例锁再拉起新进程，否则新进程会被当成第二实例直接退出
+        App.Current.Restart();
     }
 
     private void TogglePin()
@@ -723,6 +724,7 @@ public sealed partial class WidgetWindow : Window
         var point = e.GetCurrentPoint((UIElement)sender);
         if (!point.Properties.IsLeftButtonPressed) return;
 
+        _pressOrigin = point.Position;
         _pointerDown = true;
         _draggingStarted = false;
         _bubblePress = true;
@@ -752,7 +754,7 @@ public sealed partial class WidgetWindow : Window
         }
 
         if (!_pointerDown || _draggingStarted) return;
-        var p = e.GetCurrentPoint(Card).Position;
+        var p = sender is UIElement element ? e.GetCurrentPoint(element).Position : e.GetCurrentPoint(Card).Position;
         if (Math.Abs(p.X - _pressOrigin.X) > 10 || Math.Abs(p.Y - _pressOrigin.Y) > 10)
         {
             _pointerDown = false;
@@ -832,7 +834,7 @@ public sealed partial class WidgetWindow : Window
         ExpandedRoot.Visibility = Visibility.Collapsed;
         BubbleRoot.Visibility = Visibility.Visible;
         WindowHelper.Resize(this, Px(BubbleSize), Px(BubbleSize));
-        _settingsService.Update(s => s.Collapsed = true);
+        _settingsService.UpdateQuiet(s => s.Collapsed = true);
     }
 
     public void Expand()
@@ -850,7 +852,7 @@ public sealed partial class WidgetWindow : Window
         BubbleRoot.Visibility = Visibility.Collapsed;
         ExpandedRoot.Visibility = Visibility.Visible;
         WindowHelper.Resize(this, w, h);
-        _settingsService.Update(s => s.Collapsed = false);
+        _settingsService.UpdateQuiet(s => s.Collapsed = false);
         RefreshClock();
     }
 
@@ -917,15 +919,14 @@ public sealed partial class WidgetWindow : Window
         double left = _settings.Left;
         double top = _settings.Top;
 
-        if (double.IsNaN(left) || double.IsNaN(top) || left < work.X - width || top < work.Y - height ||
-            left > work.X + work.Width || top > work.Y + work.Height)
+        // 记住的位置只要还在任意一块屏幕上就原样恢复（可能是在副屏上），否则回到光标所在屏幕右下角
+        if (double.IsNaN(left) || double.IsNaN(top) || !WindowHelper.IsOnAnyScreen((int)left, (int)top, width, height))
         {
             left = work.X + work.Width - width - 28;
             top = work.Y + work.Height - height - 28;
+            left = Math.Clamp(left, work.X, Math.Max(work.X, work.X + work.Width - width));
+            top = Math.Clamp(top, work.Y, Math.Max(work.Y, work.Y + work.Height - height));
         }
-
-        left = Math.Clamp(left, work.X, Math.Max(work.X, work.X + work.Width - width));
-        top = Math.Clamp(top, work.Y, Math.Max(work.Y, work.Y + work.Height - height));
 
         WindowHelper.Resize(this, width, height);
         WindowHelper.MoveTo(this, (int)left, (int)top);
@@ -943,9 +944,11 @@ public sealed partial class WidgetWindow : Window
         try
         {
             var pos = AppWindowRef.Position;
-            _settingsService.Current.Left = pos.X;
-            _settingsService.Current.Top = pos.Y;
-            _settingsService.Save();
+            _settingsService.UpdateQuiet(s =>
+            {
+                s.Left = pos.X;
+                s.Top = pos.Y;
+            });
         }
         catch { /* ignore */ }
     }

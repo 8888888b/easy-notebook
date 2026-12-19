@@ -41,7 +41,9 @@ public sealed class NoteStore
 
     public string TodayPath => PathFor(DateTime.Today);
 
-    private string PathFor(DateTime date) => Path.Combine(NotesFolder, date.ToString("yyyy-MM-dd") + ".md");
+    public string PathFor(DateTime date) => Path.Combine(NotesFolder, date.ToString("yyyy-MM-dd") + ".md");
+
+    public bool ExistsFor(DateTime date) => File.Exists(PathFor(date));
 
     public string LoadToday() => Load(DateTime.Today);
 
@@ -65,11 +67,17 @@ public sealed class NoteStore
         return string.Empty;
     }
 
-    public void SaveToday(string text, object? source = null)
+    public void SaveToday(string text, object? source = null) => SaveFor(DateTime.Today, text, source);
+
+    /// <summary>
+    /// 保存到指定日期。编辑器会记住自己正在编辑哪一天，跨过午夜后延迟保存仍写回前一天，
+    /// 不会把昨天的内容写进今天的文件。
+    /// </summary>
+    public void SaveFor(DateTime date, string text, object? source = null)
     {
         try
         {
-            var path = TodayPath;
+            var path = PathFor(date.Date);
             var tmp = path + ".tmp";
             File.WriteAllText(tmp, ToCrLf(text), new UTF8Encoding(false));
             File.Move(tmp, path, true);
