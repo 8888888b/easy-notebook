@@ -15,9 +15,10 @@
 **当日待办清单**（可标重要 / 紧急）、**按天回看的历史页**、**AI 助手**（综合建议 + 对话 + 多条免费线路自动切换），
 以及一页**工具**（专注计时、写字目标、模板、剪贴板、导出、备份）；配色有四套可选，其中「毛玻璃」会叠一层实时模糊的半透明背景。
 
-2.0-pre（1.9.9）把 AI 铺到了日常动作上：便签**归置**成要点与待办、今日**自动排时间块**、
+2.0.0 把 AI 铺到了日常动作上：便签**归置**成要点与待办、今日**自动排时间块**、
 一周**复盘**带七日柱状图、历史页**语义检索**、待办**拆成小步**，再配一个 `Ctrl + J` 的
-**AI 命令面板**——用一句话记事、开专注、换页面或直接问。
+**AI 命令面板**——用一句话记事、开专注、换页面或直接问。这一版还把主窗口改为关闭即释放界面资源
+（托盘常驻，再开时重建），闲时内存从 230 MB 级压回 30 MB 级，并换上了自研的图形化安装程序。
 
 界面按 **Windows 11「设置」** 的规范来做：左侧分组导航 + 圆角卡片 + 14/12 两级文字 + 强调色指示条。
 
@@ -166,9 +167,9 @@
 
 ## 获取与安装
 
-**安装包（推荐）**：下载 [EasyNotebook-1.9.9-x64.msi](https://github.com/8888888b/easy-notebook/releases/download/v1.9.9/EasyNotebook-1.9.9-x64.msi) 双击安装。默认装到 `C:\Program Files\方寸便签\`，创建开始菜单与桌面快捷方式，可从「设置 → 应用 → 已安装的应用」卸载。
+**安装包（推荐）**：下载 [EasyNotebook-Setup-2.0.0-x64.exe](https://github.com/8888888b/easy-notebook/releases/download/v2.0.0/EasyNotebook-Setup-2.0.0-x64.exe) 双击运行。自绘的安装向导可以改安装位置、勾选桌面 / 开始菜单快捷方式、查看实时进度，默认装到 `%LOCALAPPDATA%\Programs\EasyNotebook`（当前用户目录，不需要管理员权限），并写入「设置 → 应用」卸载项；之后可从开始菜单里的「卸载方寸便签」或目录里的 `unins.exe` 卸载，卸载时可选是否一并删除便签数据。静默安装：`EasyNotebook-Setup-2.0.0-x64.exe /S --dir=<目录> [--no-launch]`；静默卸载：`unins.exe /S [--remove-data]`。
 
-**便携版**：下载 [EasyNotebook-v1.9.9-win-x64.zip](https://github.com/8888888b/easy-notebook/releases/download/v1.9.9/EasyNotebook-v1.9.9-win-x64.zip) 解压，双击 `EasyNotebook.exe`，不写注册表、不留安装目录。
+**便携版**：下载 [EasyNotebook-v2.0.0-win-x64.zip](https://github.com/8888888b/easy-notebook/releases/download/v2.0.0/EasyNotebook-v2.0.0-win-x64.zip) 解压，双击 `EasyNotebook.exe`，不写注册表、不留安装目录。
 
 **从源码**：
 
@@ -189,10 +190,12 @@ dotnet build -c Debug                                  # 调试构建
 dotnet publish -c Release -r win-x64 -o publish        # 生成可直接分发的目录
 ```
 
-打包安装器需要 [WiX 5](https://wixtoolset.org/)（`dotnet tool install --global wix --version 5.0.2`）：
+安装程序是 `installer/setup/` 里的 WPF（.NET Framework 4.7.2）项目，由 `installer/build_setup.py` 一键打包：
+先编译出轻量的卸载器 `unins.exe`，再把 `publish\` 压成载荷嵌进安装程序，产出
+`dist\EasyNotebook-Setup-2.0.0-x64.exe`（约 66 MB，单文件、离线安装）：
 
-```powershell
-wix build installer/EasyNotebook.wxs -arch x64 -o dist/EasyNotebook-1.9.9-x64.msi
+```
+python installer/build_setup.py
 ```
 
 `RuntimeIdentifier` 与 `WindowsAppSDKSelfContained` 已在 csproj 里配好。发布目标里有两个自定义 Target：
@@ -245,7 +248,9 @@ Services/TodoStore.cs           按天保存的待办清单（优先级、排序
 Services/                       其余：设置、笔记、农历、开机启动、日志
 Native/                         Win32 互操作：托盘、DWM 圆角、Acrylic、窗口子类化、热键
 Assets/                         图标与文档配图
-installer/EasyNotebook.wxs      WiX 安装包定义（MSI，含开始菜单与桌面快捷方式）
+installer/setup/                自研安装程序（WPF / .NET Framework 4.7.2：安装向导、卸载器、快捷方式与注册表）
+installer/build_setup.py        打包安装程序：嵌入载荷与卸载器，输出 dist\EasyNotebook-Setup-2.0.0-x64.exe
+installer/EasyNotebook.wxs      旧版 WiX MSI 定义（1.9.9 及以前使用，2.0.0 起由自研安装程序替代）
 tools/                          开发期截图与图标脚本，运行时不需要
 ```
 

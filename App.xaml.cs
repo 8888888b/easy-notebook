@@ -28,12 +28,15 @@ public partial class App : Application
     private bool _exiting;
     private int _taskbarCreatedMessage;
     private readonly string _presetTheme = "system";
+    private SettingsService? _bootSettings;
 
     public App()
     {
         try
         {
-            _presetTheme = new SettingsService().Current.Theme;
+            // 启动时只读一次 settings.json：主题要先于任何窗口确定，OnLaunched 复用同一份实例
+            _bootSettings = new SettingsService();
+            _presetTheme = _bootSettings.Current.Theme;
         }
         catch { /* ignore */ }
 
@@ -95,7 +98,8 @@ public partial class App : Application
     {
         try
         {
-            SettingsService = new SettingsService();
+            SettingsService = _bootSettings ?? new SettingsService();
+            _bootSettings = null;
             NoteStore = new NoteStore(SettingsService.Folder);
             TodoStore = new TodoStore(SettingsService.Folder);
             Weather = new WeatherService(SettingsService);
@@ -154,21 +158,60 @@ public partial class App : Application
     {
         if (Main == null)
         {
-            Main = new MainWindow(SettingsService, NoteStore, TodoStore, Weather, Ai, AiInsight);
-            Main.AppWindow.Closing += OnMainClosing;
+            var window = new MainWindow(SettingsService, NoteStore, TodoStore, Weather, Ai, AiInsight);
+            Main = window;
+            window.Closed += (_, _) =>
+            {
+                // 主窗口关掉就真的销毁了：断引用，再让 GC 与工作集把这一块还给系统
+                if (ReferenceEquals(Main, window)) Main = null;
+                ScheduleMemoryRelease();
+            };
         }
 
         Main.ShowMain();
         if (page >= 0) Main.GoToPage(page);
     }
 
-    private void OnMainClosing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs args)
+    /// <summary>主窗口关闭后释放内存：等一帧让窗口对象脱离根，再强制回收并把工作集交还系统。</summary>
+    private void ScheduleMemoryRelease()
     {
-        // MainWindow 自己处理「关闭就收进托盘」，这里只在真正退出时清理引用
-        if (_exiting)
+        try
         {
-            Main = null;
+            var queue = Widget.DispatcherQueue;
+            if (queue == null)
+            {
+                ReleaseMemory();
+                return;
+            }
+
+            var timer = queue.CreateTimer();
+            timer.Interval = TimeSpan.FromMilliseconds(700);
+            timer.IsRepeating = false;
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                ReleaseMemory();
+            };
+            timer.Start();
         }
+        catch (Exception ex)
+        {
+            Log.Error("schedule release", ex);
+        }
+    }
+
+    private static void ReleaseMemory()
+    {
+        try
+        {
+            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(2, GCCollectionMode.Optimized, blocking: true);
+            NativeMethods.SetProcessWorkingSetSize(NativeMethods.GetCurrentProcess(), (IntPtr)(-1), (IntPtr)(-1));
+            using var proc = System.Diagnostics.Process.GetCurrentProcess();
+            Log.Trace($"release: managed={GC.GetTotalMemory(false) / 1048576.0:0.0}MB private={proc.PrivateMemorySize64 / 1048576.0:0.0}MB");
+        }
+        catch { /* 释放失败不影响功能 */ }
     }
 
     public void CreateBand()
@@ -329,12 +372,16 @@ public partial class App : Application
 
     public void ShowQuickNote()
     {
-        _quickNote ??= new QuickNoteWindow(SettingsService, NoteStore);
-        _quickNote.OpenMainRequested += (_, _) =>
+        if (_quickNote == null)
         {
-            _quickNote?.HidePopup();
-            ShowMain();
-        };
+            _quickNote = new QuickNoteWindow(SettingsService, NoteStore);
+            // 只订阅一次；每次按键都挂一个处理器会越积越多
+            _quickNote.OpenMainRequested += (_, _) =>
+            {
+                _quickNote?.HidePopup();
+                ShowMain();
+            };
+        }
         _quickNote.ShowNearCursor();
     }
 

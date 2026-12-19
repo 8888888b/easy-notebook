@@ -102,16 +102,18 @@ public sealed partial class WidgetWindow : Window
         LoadNote();
         RefreshDaily();
         RefreshClock();
-        _clockTimer.Start();
+        // 定时器由 ShowWidget 启动：卡片收着的时候不每秒空转
         _ = StartFirstBriefAsync();
 
         _noteStore.NoteChanged += OnExternalNoteChanged;
         _weatherService.Updated += OnWeatherUpdated;
         Closed += (_, _) =>
         {
+            _noteStore.NoteChanged -= OnExternalNoteChanged;
             _weatherService.Updated -= OnWeatherUpdated;
             _briefCts?.Cancel();
             _briefTimer.Stop();
+            _clockTimer.Stop();
         };
     }
 

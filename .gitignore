@@ -6,6 +6,11 @@ dist/
 
 # 开发期截图与临时脚本产物
 tools/*.png
+*.png
+!Assets/*.png
+
+# 安装程序构建中间产物
+installer/build/
 
 # 用户级与工具级配置
 *.user

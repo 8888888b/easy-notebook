@@ -34,6 +34,15 @@ public sealed partial class TaskbarBandWindow : Window
     private bool _shown;
     private NativeMethods.SubclassProc? _hookProc;
 
+    // 上一次摆好的位置与尺寸；没变就不再 SetWindowPos（任务栏每 3 秒被重摆一次会闪）
+    private int _lastX = int.MinValue, _lastY, _lastW, _lastH;
+    private bool _lastEmbedded;
+
+    private string _lastClock = string.Empty;
+    private string _lastTitleLine = string.Empty;
+    private string _lastWeatherText = string.Empty;
+    private bool _lastWeatherOnline;
+
     public TaskbarBandWindow(SettingsService settingsService, NoteStore noteStore, WeatherService weatherService)
     {
         InitializeComponent();
@@ -50,7 +59,7 @@ public sealed partial class TaskbarBandWindow : Window
         NativeMethods.SetWindowSubclass(Hwnd, _hookProc, (IntPtr)21, IntPtr.Zero);
 
         _clockTimer.Interval = TimeSpan.FromSeconds(1);
-        _clockTimer.Tick += (_, _) => RefreshContent();
+        _clockTimer.Tick += (_, _) => RefreshClock();
         _layoutTimer.Interval = TimeSpan.FromSeconds(3);
         _layoutTimer.Tick += (_, _) => EnsureAttachedAndPlaced();
 
@@ -58,7 +67,9 @@ public sealed partial class TaskbarBandWindow : Window
         _weatherService.Updated += OnWeatherUpdated;
         Closed += OnClosed;
 
-        RefreshContent();
+        RefreshNote();
+        RefreshWeather();
+        RefreshClock();
         RefreshTheme();
         Relayout();
         _clockTimer.Start();
@@ -206,20 +217,40 @@ public sealed partial class TaskbarBandWindow : Window
         if (_embedded)
         {
             // HWND_TOP：保证在其他任务栏子窗口之上，点击不会被子窗口吃掉
-            SetWindowPos(Hwnd, IntPtr.Zero, x, y, bandWidth, bandHeight,
-                SWP_NOACTIVATE | SWP_FRAMECHANGED | (IsWindowVisible(Hwnd) ? 0u : SWP_SHOWWINDOW));
+            MoveIfChanged(IntPtr.Zero, x, y, bandWidth, bandHeight, SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }
         else
         {
             int screenX = trayRect.Left + x;
             int screenY = trayRect.Top + y;
-            SetWindowPos(Hwnd, HWND_TOPMOST, screenX, screenY, bandWidth, bandHeight,
-                SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            MoveIfChanged(HWND_TOPMOST, screenX, screenY, bandWidth, bandHeight, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+
+        if (!_shown)
+        {
+            ShowWindow(Hwnd, SW_SHOWNOACTIVATE);
+            _clockTimer.Start();
+            RefreshNote();
+            RefreshWeather();
         }
 
         _shown = true;
-        ShowWindow(Hwnd, SW_SHOWNOACTIVATE);
-        RefreshContent();
+    }
+
+    /// <summary>位置没变就不动窗口：每 3 秒无条件 SetWindowPos 会让小条闪烁、丢掉悬停状态。</summary>
+    private void MoveIfChanged(IntPtr insertAfter, int x, int y, int w, int h, uint flags)
+    {
+        if (_lastX == x && _lastY == y && _lastW == w && _lastH == h && _lastEmbedded == _embedded)
+        {
+            return;
+        }
+
+        _lastX = x;
+        _lastY = y;
+        _lastW = w;
+        _lastH = h;
+        _lastEmbedded = _embedded;
+        SetWindowPos(Hwnd, insertAfter, x, y, w, h, flags);
     }
 
     /// <summary>通知区左边界的留白（相对任务栏右端）。</summary>
@@ -274,54 +305,81 @@ public sealed partial class TaskbarBandWindow : Window
     {
         if (!_shown && !IsWindowVisible(Hwnd)) return;
         _shown = false;
+        _clockTimer.Stop();
         ShowWindow(Hwnd, SW_HIDE);
     }
 
     public void ApplySettings()
     {
         RefreshTheme();
+        // 设置变动后位置可能变了（贴左/贴右），清掉缓存强制重摆一次
+        _lastX = int.MinValue;
         Relayout();
     }
 
     // ---------------- 内容 ----------------
 
-    private void RefreshContent()
+    /// <summary>每秒只做一件事：分钟变了才改时间文字。</summary>
+    private void RefreshClock()
     {
-        var now = DateTime.Now;
-        ClockText.Text = now.ToString("HH:mm");
-
-        var weather = _weatherService.Current;
-        if (weather != null)
-        {
-            WeatherText.Text = $"{weather.Symbol} {weather.Temperature}°";
-            WeatherText.Opacity = weather.Online ? 1.0 : 0.55;
-        }
-        else
-        {
-            WeatherText.Text = "--°";
-            WeatherText.Opacity = 0.55;
-        }
-
-        var note = _noteStore.LoadToday();
-        var firstLine = note
-            .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-            .Select(l => l.Trim())
-            .FirstOrDefault(l => l.Length > 0);
-
-        NoteText.Text = string.IsNullOrEmpty(firstLine) ? "写点什么…" : firstLine;
-
-        var tooltip = string.IsNullOrEmpty(note) ? "方寸便签 · 今日还没有内容" : $"今日笔记：\n{note}";
-        ToolTipService.SetToolTip(BandRoot, tooltip);
+        var clock = DateTime.Now.ToString("HH:mm");
+        if (clock == _lastClock) return;
+        _lastClock = clock;
+        ClockText.Text = clock;
     }
+
+    private void RefreshWeather()
+    {
+        var weather = _weatherService.Current;
+        var text = weather != null ? $"{weather.Symbol} {weather.Temperature}°" : "--°";
+        var online = weather?.Online == true;
+        if (text == _lastWeatherText && online == _lastWeatherOnline) return;
+        _lastWeatherText = text;
+        _lastWeatherOnline = online;
+        WeatherText.Text = text;
+        WeatherText.Opacity = online ? 1.0 : 0.55;
+    }
+
+    /// <summary>笔记改了才读盘、才重设悬停提示；不再每秒读一次文件。</summary>
+    private void RefreshNote()
+    {
+        var note = _noteStore.LoadToday();
+        var firstLine = string.Empty;
+        foreach (var raw in note.Split('\r', '\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length > 0)
+            {
+                firstLine = line;
+                break;
+            }
+        }
+
+        var title = firstLine.Length == 0 ? "写点什么…" : firstLine;
+        if (title != _lastTitleLine)
+        {
+            _lastTitleLine = title;
+            NoteText.Text = title;
+        }
+
+        var tooltip = note.Length == 0 ? "方寸便签 · 今日还没有内容" : $"今日笔记：\n{note}";
+        if (tooltip != _lastTooltip)
+        {
+            _lastTooltip = tooltip;
+            ToolTipService.SetToolTip(BandRoot, tooltip);
+        }
+    }
+
+    private string _lastTooltip = string.Empty;
 
     private void OnNoteChanged(object? sender, NoteChangedEventArgs e)
     {
-        DispatcherQueue.TryEnqueue(RefreshContent);
+        DispatcherQueue.TryEnqueue(RefreshNote);
     }
 
     private void OnWeatherUpdated(object? sender, WeatherSnapshot snapshot)
     {
-        DispatcherQueue.TryEnqueue(RefreshContent);
+        DispatcherQueue.TryEnqueue(RefreshWeather);
     }
 
     // ---------------- 交互 ----------------

@@ -346,6 +346,10 @@ def main():
             force_foreground(hwnd)
             time.sleep(0.2)
             hotkey_ctrl_j()
+        elif cmd == "mainkey":
+            force_foreground(hwnd)
+            time.sleep(0.2)
+            hotkey_main()
         elif cmd == "type":
             force_foreground(hwnd)
             time.sleep(0.2)

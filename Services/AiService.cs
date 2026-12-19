@@ -92,6 +92,8 @@ public sealed class AiService
     public const string BuiltinEndpoint = "https://text.pollinations.ai/openai";
     public const string BuiltinTextEndpoint = "https://text.pollinations.ai/";
     public const string BuiltinModel = "openai-fast";
+    /// <summary>上游换别名时的兜底模型名（实测一直可用）。</summary>
+    public const string BuiltinFallbackModel = "openai";
 
     /// <summary>免费额度服务商预设（都是 OpenAI 兼容，注册后可免费拿到 key）。</summary>
     public static readonly IReadOnlyList<AiPreset> Presets = new[]
@@ -743,6 +745,26 @@ public sealed class AiService
 
             if (!response.IsSuccessStatusCode)
             {
+                // 免费通道会不定时改模型别名（实测 openai-fast 一度指到不存在的模型名）；
+                // 内置线路碰到「Invalid model or alias」就换成通用别名再试一次，别直接整条线路作废。
+                if (response.StatusCode == System.Net.HttpStatusCode.BadRequest
+                    && route.Id.StartsWith("builtin", StringComparison.Ordinal)
+                    && route.Model != BuiltinFallbackModel
+                    && body.Contains("Invalid model or alias", StringComparison.OrdinalIgnoreCase))
+                {
+                    var retry = new AiRoute
+                    {
+                        Id = route.Id,
+                        Name = route.Name,
+                        Url = route.Url,
+                        Key = route.Key,
+                        Model = BuiltinFallbackModel,
+                        PlainText = route.PlainText,
+                        TimeoutSeconds = route.TimeoutSeconds
+                    };
+                    return await SendAsync(retry, messages, temperature, ct);
+                }
+
                 throw new AiException(DescribeHttpError((int)response.StatusCode, body, route));
             }
 

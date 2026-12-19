@@ -220,6 +220,26 @@ public sealed partial class MainWindow : Window
 
     private void PlaceWindow()
     {
+        var savedX = _settings.MainX;
+        var savedY = _settings.MainY;
+        var savedW = _settings.MainW;
+        var savedH = _settings.MainH;
+
+        if (!double.IsNaN(savedX) && !double.IsNaN(savedY) && savedW >= 640 && savedH >= 480)
+        {
+            int sx = (int)savedX, sy = (int)savedY, sw = (int)savedW, sh = (int)savedH;
+            if (WindowHelper.IsOnAnyScreen(sx, sy, sw, sh))
+            {
+                WindowHelper.Resize(this, sw, sh);
+                WindowHelper.MoveTo(this, sx, sy);
+                if (_settings.MainMaximized && AppWindowRef.Presenter is OverlappedPresenter savedPresenter)
+                {
+                    savedPresenter.Maximize();
+                }
+                return;
+            }
+        }
+
         var work = WindowHelper.GetWorkAreaAtCursor();
         int width = Math.Min(Px(DefaultWidth), work.Width);
         int height = Math.Min(Px(DefaultHeight), work.Height);
@@ -228,6 +248,40 @@ public sealed partial class MainWindow : Window
 
         WindowHelper.Resize(this, width, height);
         WindowHelper.MoveTo(this, x, y);
+    }
+
+    /// <summary>关窗时记住位置与大小；最大化时只记「最大化」，还原尺寸保留上一次的。</summary>
+    private void SavePlacement()
+    {
+        try
+        {
+            var appWindow = AppWindowRef;
+            if (appWindow.Presenter is OverlappedPresenter presenter &&
+                presenter.State != OverlappedPresenterState.Restored)
+            {
+                var minimized = presenter.State == OverlappedPresenterState.Minimized;
+                if (!minimized)
+                {
+                    _settingsService.UpdateQuiet(s => s.MainMaximized = true);
+                }
+                return;
+            }
+
+            var pos = appWindow.Position;
+            var size = appWindow.Size;
+            _settingsService.UpdateQuiet(s =>
+            {
+                s.MainX = pos.X;
+                s.MainY = pos.Y;
+                s.MainW = size.Width;
+                s.MainH = size.Height;
+                s.MainMaximized = false;
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Error("save placement", ex);
+        }
     }
 
     // ---------------- 导航 ----------------
@@ -349,7 +403,16 @@ public sealed partial class MainWindow : Window
     private void FlushNote()
     {
         _saveTimer.Stop();
-        _noteStore.SaveToday(NoteBox.Text, this);
+        var text = NoteBox.Text ?? string.Empty;
+
+        // 空白的便签不要落盘：否则关一次窗口就多出一个空的 yyyy-MM-dd.md
+        if (text.Length == 0 && !File.Exists(_noteStore.TodayPath))
+        {
+            UpdateSaveStatus();
+            return;
+        }
+
+        _noteStore.SaveToday(text, this);
         UpdateSaveStatus();
     }
 
@@ -416,6 +479,9 @@ public sealed partial class MainWindow : Window
             : urgent > 0
                 ? $"{_todoStore.Remaining} 项未完成 · 共 {items.Count} 项 · {urgent} 项标了优先级"
                 : $"{_todoStore.Remaining} 项未完成 · 共 {items.Count} 项";
+
+        // 没有已完成项时「清除已完成」就没有意义，置灰避免空点
+        TodoClearDoneButton.IsEnabled = _todoStore.Total > _todoStore.Remaining;
 
         UpdateTodoBadge();
         RefreshTodayTodo();
@@ -492,15 +558,13 @@ public sealed partial class MainWindow : Window
 
     private void LoadHistory()
     {
-        _history = _noteStore.Enumerate();
+        // 只有真正写过字的日期才算「一天记录」：空文件不该以「（空）」的条目出现在历史里
+        _history = _noteStore.Enumerate().Where(n => n.WordCount > 0).ToList();
 
-        var withContent = _history.Count(n => n.WordCount > 0);
         var words = _history.Sum(n => n.WordCount);
         HistoryCountText.Text = _history.Count == 0
             ? "还没有历史笔记。"
-            : withContent == 0
-                ? $"共 {_history.Count} 天记录，都还是空的。"
-                : $"共 {_history.Count} 天记录，其中 {withContent} 天写过，合计 {words:N0} 字。";
+            : $"共 {_history.Count} 天记录，合计 {words:N0} 字。";
 
         ApplyHistoryFilter();
     }
@@ -2174,6 +2238,14 @@ public sealed partial class MainWindow : Window
         _ => "周日"
     };
 
+    /// <summary>-0.3° 四舍五入成整数会得到 "-0°"，看着很怪；这里把负零并回 0。</summary>
+    private static string Deg(double value)
+    {
+        var rounded = Math.Round(value);
+        if (rounded == 0) rounded = 0;
+        return $"{rounded:0}°";
+    }
+
     private string CurrentZodiac()
     {
         var today = DateTime.Now;
@@ -2215,13 +2287,13 @@ public sealed partial class MainWindow : Window
         else
         {
             WeatherIconText.Text = snapshot.Symbol;
-            WeatherTempText.Text = $"{snapshot.Temperature:0}°";
+            WeatherTempText.Text = Deg(snapshot.Temperature);
             WeatherConditionText.Text = snapshot.Condition;
-            WeatherRangeText.Text = $"体感 {snapshot.Apparent:0}° · {snapshot.WindText}";
+            WeatherRangeText.Text = $"体感 {Deg(snapshot.Apparent)} · {snapshot.WindText}";
 
             RangeText.Text = $"{snapshot.Low}° ~ {snapshot.High}°";
             HumidityText.Text = $"{snapshot.Humidity}%";
-            ApparentText.Text = $"{snapshot.Apparent:0}°";
+            ApparentText.Text = Deg(snapshot.Apparent);
             WindText.Text = snapshot.WindSpeed > 0
                 ? $"{snapshot.WindText} · {snapshot.WindSpeed:0} km/h"
                 : snapshot.WindText;
@@ -2231,10 +2303,10 @@ public sealed partial class MainWindow : Window
 
             TitleCityText.Text = snapshot.City;
             TitleWeatherIcon.Text = snapshot.Symbol;
-            TitleWeatherText.Text = $"{snapshot.Temperature:0}° {snapshot.Condition}";
+            TitleWeatherText.Text = $"{Deg(snapshot.Temperature)} {snapshot.Condition}";
 
             TodayWeatherIcon.Text = snapshot.Symbol;
-            TodayTempText.Text = $"{snapshot.Temperature:0}°";
+            TodayTempText.Text = Deg(snapshot.Temperature);
             TodayWeatherMeta.Text = $"{snapshot.Condition} · {snapshot.City}";
         }
 
@@ -2683,16 +2755,30 @@ public sealed partial class MainWindow : Window
     {
         if (_reallyClosing) return;
 
-        // 关闭按钮收进托盘，程序继续在后台更新天气、保存笔记
-        args.Cancel = true;
+        // 关闭按钮＝把主窗口整个关掉（释放它的 XAML 树与渲染资源），程序留在托盘继续跑；
+        // 下次从托盘/热键打开时由 App 重新 new 一个。不取消关闭，让窗口真正销毁。
+        _reallyClosing = true;
         FlushNote();
         PersistGlass();
-        AppWindowRef.Hide();
+        SavePlacement();
+        args.Cancel = false;
     }
 
     public void CloseForReal()
     {
+        if (_reallyClosing)
+        {
+            return;
+        }
+
         _reallyClosing = true;
+        try
+        {
+            FlushNote();
+            PersistGlass();
+            SavePlacement();
+        }
+        catch { /* 退出路径上不拦异常 */ }
         Close();
     }
 
@@ -2714,6 +2800,9 @@ public sealed partial class MainWindow : Window
         _noteStore.NoteChanged -= OnExternalNoteChanged;
         _weatherService.Updated -= OnWeatherUpdated;
         AppWindow.Closing -= OnAppWindowClosing;
+
+        // 窗口关闭后把系统背景（亚克力控制器）摘掉，别让它跟着窗口对象拖着 GPU 资源
+        try { SystemBackdrop = null; } catch { /* ignore */ }
     }
 
     public void SyncFromSettings()

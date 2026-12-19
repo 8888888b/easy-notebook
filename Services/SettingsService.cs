@@ -76,6 +76,13 @@ public sealed class AppSettings
     public double Left { get; set; } = double.NaN;
     public double Top { get; set; } = double.NaN;
 
+    /// <summary>主窗口位置与大小（物理像素；NaN 表示首次打开、自动居中）。关闭主窗口时记住，下次原样打开。</summary>
+    public double MainX { get; set; } = double.NaN;
+    public double MainY { get; set; } = double.NaN;
+    public double MainW { get; set; } = double.NaN;
+    public double MainH { get; set; } = double.NaN;
+    public bool MainMaximized { get; set; } = false;
+
     public bool Collapsed { get; set; } = false;
 }
 
@@ -125,6 +132,12 @@ public sealed class SettingsService
 
     public void Save()
     {
+        WriteFile();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void WriteFile()
+    {
         try
         {
             var tmp = FilePath + ".tmp";
@@ -135,13 +148,22 @@ public sealed class SettingsService
         {
             // 忽略磁盘写入异常
         }
-        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     public void Update(Action<AppSettings> mutate)
     {
         mutate(Current);
         Save();
+    }
+
+    /// <summary>
+    /// 只改内存与磁盘、不广播 Changed。窗口位置这类「自己看着用」的字段走这里，
+    /// 免得关一次窗口触发整轮 SyncShell（重建控件、刷新卡片）。
+    /// </summary>
+    public void UpdateQuiet(Action<AppSettings> mutate)
+    {
+        mutate(Current);
+        WriteFile();
     }
 
     /// <summary>从磁盘重新读一遍（备份恢复后调用）。</summary>

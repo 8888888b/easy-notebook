@@ -175,13 +175,29 @@ public sealed class WeatherService : IDisposable
 
     // ---------------- 定位 ----------------
 
+    private DateTime _lastLocateAt = DateTime.MinValue;
+    private bool _lastLocateOk;
+
     private async Task<GeoPoint?> ResolveLocationAsync()
     {
         var s = _settings.Current;
+        var hasCoords = !string.IsNullOrWhiteSpace(s.WeatherCity) && !double.IsNaN(s.WeatherLat) && !double.IsNaN(s.WeatherLon);
 
         if (s.WeatherAutoLocate)
         {
+            // 已经定过位且还在 3 小时内：直接用记住的坐标。
+            // 原来每 10 分钟（以及每次打开主窗口）都打一遍 IP 定位，断网时三个接口依次超时要拖 36 秒。
+            var elapsed = DateTime.Now - _lastLocateAt;
+            var fresh = _lastLocateOk && hasCoords && elapsed.TotalHours < 3;
+            var coolingDown = !_lastLocateOk && elapsed.TotalMinutes < 5;
+            if (fresh || coolingDown)
+            {
+                return hasCoords ? new GeoPoint(s.WeatherCity, s.WeatherLat, s.WeatherLon) : null;
+            }
+
+            _lastLocateAt = DateTime.Now;
             var located = await LocateByIpAsync().ConfigureAwait(false);
+            _lastLocateOk = located is not null;
             if (located is { } pt)
             {
                 if (s.WeatherCity != pt.City || s.WeatherLat != pt.Latitude || s.WeatherLon != pt.Longitude)
@@ -198,15 +214,16 @@ public sealed class WeatherService : IDisposable
             }
 
             // 定位失败时退回上次记住的位置
-            if (!string.IsNullOrWhiteSpace(s.WeatherCity) && !double.IsNaN(s.WeatherLat) && !double.IsNaN(s.WeatherLon))
+            if (hasCoords)
             {
                 return new GeoPoint(s.WeatherCity, s.WeatherLat, s.WeatherLon);
             }
             return null;
         }
 
-        if (!string.IsNullOrWhiteSpace(s.WeatherCity) && !double.IsNaN(s.WeatherLat) && !double.IsNaN(s.WeatherLon))
+        if (hasCoords)
         {
+            _lastLocateOk = true;
             return new GeoPoint(s.WeatherCity, s.WeatherLat, s.WeatherLon);
         }
 

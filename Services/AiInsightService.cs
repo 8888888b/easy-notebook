@@ -652,7 +652,8 @@ public sealed class AiInsightService
                 Label = "日一二三四五六"[(int)day.DayOfWeek].ToString(),
                 WordsText = count > 0 ? count.ToString() : "·",
                 Tooltip = $"{day:M 月 d 日} · {count} 字",
-                BarOpacity = i == 6 ? 1.0 : 0.55,
+                // 没写东西的那天留一条极淡的基底线，而不是醒目的蓝短条（容易被当成加载占位）
+                BarOpacity = count == 0 ? 0.16 : i == 6 ? 1.0 : 0.55,
                 BarHeight = count == 0 ? 3 : 8 + 52.0 * count / max
             });
         }
