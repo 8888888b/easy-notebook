@@ -183,6 +183,8 @@ public sealed partial class QuickNoteWindow : Window
     private void OnExternalNoteChanged(object? sender, NoteChangedEventArgs e)
     {
         if (ReferenceEquals(e.Source, this) || !_isOpen) return;
+        // 别的窗口在补记往日便签、或同步拉回了旧日期文件：不是速记窗显示的那天就不管
+        if (e.Date.Date != _noteDay.Date) return;
         _suppressTextChanged = true;
         NoteBox.Text = e.Text;
         _suppressTextChanged = false;

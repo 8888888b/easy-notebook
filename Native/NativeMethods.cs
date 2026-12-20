@@ -190,7 +190,11 @@ internal static class NativeMethods
     public const int NIF_MESSAGE = 0x01;
     public const int NIF_ICON = 0x02;
     public const int NIF_TIP = 0x04;
+    public const int NIF_INFO = 0x10;
     public const int NIF_SHOWTIP = 0x80;
+
+    public const int NIIF_INFO = 0x01;
+    public const int NIIF_RESPECT_QUIET_TIME = 0x80;
 
     public const uint IMAGE_ICON = 1;
     public const uint LR_LOADFROMFILE = 0x00000010;

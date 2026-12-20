@@ -59,7 +59,19 @@ public sealed class AppSettings
     /// <summary>毛玻璃强度：0.55 最透，1.0 完全不透明。</summary>
     public double GlassOpacity { get; set; } = 0.74;
 
-    /// <summary>每日写字目标，0 表示不设目标。</summary>
+    /// <summary>同步文件夹（OneDrive / 坚果云等同步盘的本地目录）；空表示未启用。</summary>
+    public string SyncFolder { get; set; } = string.Empty;
+
+    /// <summary>数据变动后自动同步到上面的文件夹。</summary>
+    public bool SyncEnabled { get; set; } = false;
+
+    /// <summary>最近一次同步成功的时间（yyyy-MM-dd HH:mm）。</summary>
+    public string SyncLastTime { get; set; } = string.Empty;
+
+    /// <summary>新手引导是否已经提示过日历 / 习惯 / 统计等新页面。</summary>
+    public bool WhatsNewSeen { get; set; } = false;
+
+    /// <summary>每日目标，0 表示不设目标。</summary>
     public int DailyWordGoal { get; set; } = 300;
 
     /// <summary>专注计时的分钟数（25 / 45 / 60）。</summary>
@@ -157,13 +169,18 @@ public sealed class SettingsService
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    private static readonly object WriteGate = new();
+
     private void WriteFile()
     {
         try
         {
-            var tmp = FilePath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(Current, JsonOptions));
-            File.Move(tmp, FilePath, true);
+            lock (WriteGate)
+            {
+                var tmp = FilePath + ".tmp";
+                File.WriteAllText(tmp, JsonSerializer.Serialize(Current, JsonOptions));
+                File.Move(tmp, FilePath, true);
+            }
         }
         catch
         {

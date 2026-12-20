@@ -15,6 +15,15 @@
 **当日待办清单**（可标重要 / 紧急）、**按天回看的历史页**、**AI 助手**（综合建议 + 对话 + 多条免费线路自动切换），
 以及一页**工具**（专注计时、写字目标、模板、剪贴板、导出、备份）；配色有四套可选，其中「毛玻璃」会叠一层实时模糊的半透明背景。
 
+2.1.0 换了**工作台**首页，并补上五个新页面：**日历**按月铺开写作热力，点哪天就能读或补记哪天；
+**习惯打卡**支持每天 / 每周目标、连续天数、近七日圆点与一键打卡；**统计**把所有数字汇成一页（累计字数、
+写作天数、当前 / 最长连续、待办完成率、专注时长 + 过去一年写作热力图 + 星期与月份分布），还能导出数据小结；
+**待办 2.0** 加了按状态筛选、`#标签`、`@明天 15:00` 精确截止时间、子步骤清单、行内编辑对话框与逾期高亮；
+**同步与迁移**能选一个同步盘文件夹做自动 / 手动三方合并（冲突保留副本），也能从 Markdown 文件夹导入、整包导出。
+首页把问候、四枚数字卡（字数 / 待办 / 习惯 / 专注）、便签与今日待办、习惯横排、专注入口与四个快捷按钮收在一屏。
+同时做了一轮体积瘦身：安装包 69.0 → 36.8 MB，安装后约 170 → 134 MB，便携包 68.8 → 50.5 MB，
+全新界面加了顶部 toast 提示与 AI 命令面板的新指令（打卡 / 同步）。
+
 2.0.5 把「省心」补上了：主窗口启动 5 秒后自动向 GitHub Releases 查新版本，**检查 → 下载 → SHA-256 校验 → 一键安装**全在应用里完成（安装版静默升级、便携版解压替换并自动重启，也可以在「关于」里手动检查或跳过某个版本）；安装程序也重写了逻辑 —— 卸载只删自己装过的文件（带文件清单，保留你放进目录的其它东西）、拒绝装到盘根或系统目录、检测写权限与剩余空间、升级时沿用现有目录与快捷方式偏好、换目录升级会清掉旧安装目录。同时修掉了一批跨午夜写错日期、待办不清空、AI 预设模型与自定义模型互相覆盖、备份恢复路径穿越、连续写作天数只算 7 天等毛病。
 
 2.0.0 把 AI 铺到了日常动作上：便签**归置**成要点与待办、今日**自动排时间块**、
@@ -35,6 +44,16 @@
 <p align="center">
   <img src="Assets/preview-theme.png" width="49%" alt="主题与背景">
   <img src="Assets/preview-liquid.png" width="49%" alt="毛玻璃主题">
+</p>
+
+<p align="center">
+  <img src="Assets/preview-calendar.png" width="49%" alt="日历">
+  <img src="Assets/preview-habits.png" width="49%" alt="习惯打卡">
+</p>
+
+<p align="center">
+  <img src="Assets/preview-stats.png" width="49%" alt="统计">
+  <img src="Assets/preview-sync.png" width="49%" alt="同步与迁移">
 </p>
 
 <p align="center">
@@ -64,12 +83,18 @@
 
 | 功能 | 说明 |
 | --- | --- |
-| Windows 设置式界面 | 左侧分「常用 / 设置」两组共 11 项，顶部带搜索框，底部是速记 / 卡片 / 小条三个快捷按钮 |
+| Windows 设置式界面 | 左侧分「常用 / 记录 / 设置」三组共 15 项，顶部带搜索框，底部是速记 / 卡片 / 小条 / AI 四个快捷按钮；有通知时顶部弹出 toast，3.6 秒后自动隐去 |
+| **工作台首页** | 一屏看完：按时段问候与农历日期、天气卡、字数 / 待办 / 习惯 / 专注四枚数字卡、便签编辑器（含字数目标条）与今日待办、习惯横排（点一下直接打卡）、专注计时、日历 / 统计 / 同步 / 命令四个快捷按钮 |
 | 每日一页 | 笔记按天存为 `notes\yyyy-MM-dd.md`，输入后约 0.6 秒自动保存，三个入口共享同一份内容 |
 | 今日一览 | 日期与农历、实时天气、今日待办摘要、星座运势、黄历宜忌，一屏看完 |
 | 待办清单 | 按天一份 `todos\yyyy-MM-dd.json`，勾选即淡化、可逐条删除或一键清除已完成；未完成数量显示在侧栏徽标上 |
 | 待办优先级 | 开头写 `!` 标为重要、`!!` 标为紧急；也可点行尾小旗在三档之间切换，紧急项自动排到最前 |
+| **待办 2.0** | 顶部四枚筛选芯片带计数（全部 / 未完成 / 已完成 / 已逾期）；支持 `#标签`、`@明天`、`@15:00`、`@明天 10:00` 解析截止时间并识别逾期；一件待办可带子步骤（行内显示 `步骤 1/2`，全部勾完才算能勾主项）；行尾 ✎ 打开编辑对话框改名称、截止日期与时刻、全天、标签与步骤 |
 | 历史回顾 | 按天倒序列出已写过的笔记，显示日期、字数与首行摘要，右侧预览全文，可搜索过滤、一键打开文件夹 |
+| **日历** | 按月铺开写作热力：每天一格，写得越多颜色越深，点任意一天即可在右侧读或补记那天的便签；可翻月 / 回到今天，右上角直接打开当日便签 |
+| **习惯打卡** | 每天 / 每周目标都行；一键打卡，行内七日圆点、连续天数、最佳连续、近 30 天完成率；支持新建、编辑、归档与删除，首页与 AI 命令面板也能打卡 |
+| **统计看板** | 8 枚数字卡（累计字数、写作天数、当前 / 最长连续、待办完成率、今天 / 本月、习惯打卡、专注时长）+ 过去一年写作热力图 + 星期几与近 6 个月分布；可一键导出 Markdown 数据小结 |
+| **同步与迁移** | 选一个同步盘（OneDrive / 坚果云 / iCloud / 百度网盘等）普通文件夹，便签、待办、习惯自动（约 2 秒防抖）或手动三方合并，两边都改时以本机为准、远处版本另存到「冲突副本」，哪边的内容都不会丢；另支持从 Markdown 文件夹导入到对应日期，把便签 / 待办 / 习惯 / 专注记录整包导出到新文件夹 |
 | AI 建议 | 把天气、星座、运势、待办与当天笔记一起交给模型，生成一条可执行的提醒；也能在页面里直接对话 |
 | **AI 便签归置** | 便签页点「✦ 归置」，把随手写的一整段拆成**摘要 / 心情 / 要点 / 待办 / 灵感**；待办可一键加进今日清单，也能把整理结果追加或替换回便签 |
 | **AI 今日计划** | 今日页按当天待办与笔记排出时间块（`18:00-19:00 专注 · 写周会材料`），每块可勾选完成，勾选状态跨重启保留 |
@@ -158,9 +183,11 @@
 | 你说 | 它做什么 |
 | --- | --- |
 | 「开始 45 分钟专注」 | 起专注计时，并跳到工具页 |
-| 「打开待办 / 切到历史」 | 直接换页 |
+| 「打开待办 / 切到历史 / 打开日历」 | 直接换页；日历、习惯、统计、同步等新页面也都能直达 |
 | 「把『准备周会』加到待办」 | 写进当天待办 |
 | 「记一下今天面试的感受」 | 追加到今天的便签 |
+| 「打卡 喝够 8 杯水」 | 在习惯里按名字找到匹配项（找不到就取第一个）切换今天打卡，toast 显示连续天数 |
+| 「同步」/「立即同步」 | 后台立刻与同步文件夹做一次合并，完成后 toast 报告结果，冲突时提示去看冲突副本 |
 | 「上周记了些什么」 | 走 AI 语义检索，回答带日期 |
 | 其它任何话 | 直接交给 AI 回答 |
 
@@ -171,11 +198,11 @@
 
 ## 获取与安装
 
-**安装包（推荐）**：下载 [EasyNotebook-Setup-2.0.5-x64.exe](https://github.com/8888888b/easy-notebook/releases/download/v2.0.5/EasyNotebook-Setup-2.0.5-x64.exe) 双击运行。自绘的安装向导可以改安装位置、勾选桌面 / 开始菜单快捷方式、查看实时进度，默认装到 `%LOCALAPPDATA%\Programs\EasyNotebook`（当前用户目录，不需要管理员权限），并写入「设置 → 应用」卸载项；之后可从开始菜单里的「卸载方寸便签」或目录里的 `unins.exe` 卸载，卸载时可选是否一并删除便签数据。静默安装：`EasyNotebook-Setup-2.0.5-x64.exe /S --dir=<目录> [--no-launch]`；静默卸载：`unins.exe /S [--remove-data]`。
+**安装包（推荐）**：下载 [EasyNotebook-Setup-2.1.0-x64.exe](https://github.com/8888888b/easy-notebook/releases/download/v2.1.0/EasyNotebook-Setup-2.1.0-x64.exe) 双击运行。自绘的安装向导可以改安装位置、勾选桌面 / 开始菜单快捷方式、查看实时进度，默认装到 `%LOCALAPPDATA%\Programs\EasyNotebook`（当前用户目录，不需要管理员权限），并写入「设置 → 应用」卸载项；之后可从开始菜单里的「卸载方寸便签」或目录里的 `unins.exe` 卸载，卸载时可选是否一并删除便签数据。静默安装：`EasyNotebook-Setup-2.1.0-x64.exe /S --dir=<目录> [--no-launch]`；静默卸载：`unins.exe /S [--remove-data]`。
 
 安装程序会先校验目标目录：拒绝盘根、Windows / Program Files / ProgramData 之下、用户目录本身、便签数据目录以及非空的陌生目录；检查磁盘就绪、写入权限与剩余空间（载荷 ×1.1 + 16 MB）；如果本机已安装过，会提示「升级 / 修复」并自动沿用原有安装目录与快捷方式偏好。覆盖升级时先等旧进程退出、解压后按上一版 unins 里的文件清单清理残留文件（不碰你自己放进去的文件）；升级到不同目录会删掉旧安装目录。卸载时按同一份清单只删程序文件，并移除开机启动项、自动更新下载缓存与快捷方式；只有勾选「一并删除便签数据」才会删除 `%APPDATA%\EasyNotebook`。
 
-**便携版**：下载 [EasyNotebook-v2.0.5-win-x64.zip](https://github.com/8888888b/easy-notebook/releases/download/v2.0.5/EasyNotebook-v2.0.5-win-x64.zip) 解压，双击 `EasyNotebook.exe`，不写注册表、不留安装目录。
+**便携版**：下载 [EasyNotebook-v2.1.0-win-x64.zip](https://github.com/8888888b/easy-notebook/releases/download/v2.1.0/EasyNotebook-v2.1.0-win-x64.zip) 解压，双击 `EasyNotebook.exe`，不写注册表、不留安装目录。
 
 **应用内自动更新**：两种包都支持。启动后约 5 秒自动检查 GitHub Releases 最新版本（24 小时内只查一次）：发现新版后静默下载、用资产自带的 `sha256` 摘要校验完整性并核对文件大小，然后在主窗口顶部横幅与「关于 → 更新」里出现「立即更新 / 稍后」。安装版调用安装程序走 `/S --update --dir=<安装目录> --wait-pid=<pid>` 原地静默升级；便携版解压到临时目录后由一段短脚本等进程退出再替换文件并重启。检查失败不打扰，只在「关于」页显示原因；`AutoCheckUpdate` 开关控制自动检查，可在「关于」页切换。
 
@@ -200,7 +227,7 @@ dotnet publish -c Release -r win-x64 -o publish        # 生成可直接分发�
 
 安装程序是 `installer/setup/` 里的 WPF（.NET Framework 4.7.2）项目，由 `installer/build_setup.py` 一键打包：
 先编译出轻量的卸载器 `unins.exe`，再把 `publish\` 压成载荷嵌进安装程序，产出
-`dist\EasyNotebook-Setup-2.0.5-x64.exe`（约 70 MB，单文件、离线安装）：
+`dist\EasyNotebook-Setup-2.1.0-x64.exe`（约 37 MB，单文件、离线安装）：
 
 ```
 python installer/build_setup.py
@@ -223,12 +250,18 @@ python installer/build_setup.py
 ├─ ai-plan.json           今日时间块计划与每块的勾选状态
 ├─ ai-week.json           本周复盘的统计、柱状图与正文
 ├─ ai-chat.json           当天的 AI 对话记录，换天自动清空
+├─ habits.json            习惯与每日打卡记录（名称、emoji、每周目标、打卡日期）
+├─ focus.json             专注计时记录（每次完成的分钟数与结束时间）
+├─ sync-state.json        同步基准：上次同步时各文件的哈希，只存本机、不回写同步盘
 ├─ notes\2026-12-05.md    每天的笔记，纯文本，可自行备份或编辑
-├─ todos\2026-12-05.json  每天的待办清单，纯文本 JSON（带优先级字段）
+├─ todos\2026-12-05.json  每天的待办清单，纯文本 JSON（带优先级、截止时间、标签、子步骤字段）
+├─ conflicts\             同步时两边都改过：远处版本另存的冲突副本
 ├─ export\                导出到这里的 Markdown，工具页可以打开
 ├─ backup\easy-notebook-*.zip  手动备份，保留最近 10 份
 └─ debug.log / error.log  仅在出现异常时写入
 ```
+
+同步文件夹里只放 `EasyNotebookSync\notes\*.md`、`todos\*.json` 与 `habits.json`；设置（含 AI 密钥）和专注记录不会离开本机。
 
 更新缓存与日志在 `%LOCALAPPDATA%\EasyNotebook\Updates\`（下载的安装包 / 便携包、待替换的暂存目录、`installer.log`），升级完成后会清理旧文件。
 
@@ -241,7 +274,11 @@ App.xaml(.cs)                   装配：天气服务、托盘、热键、三种
 Styles/Theme.xaml               Fluent 配色（浅/深两套）与字体
 Styles/ThemeLiquid.xaml         毛玻璃配色（与 Theme.xaml 键名一致，启动时整表替换）
 Styles/Controls.xaml            设置页组件：卡片、设置行、导航项、徽标、主题预览块、开关
-Views/MainWindow.xaml           主窗口（分组导航 + 便签 / 今日 / 待办 / 历史 / AI 助手 / 工具 / 各项设置 + 命令面板）
+Views/MainWindow.xaml           主窗口（三组导航 + 工作台首页 / 便签 / 今日 / 待办 2.0 / 历史 / AI 助手 / 工具 / 各项设置 + 顶部 toast + 命令面板）
+Views/CalendarPage.xaml         日历：月历写作热力 + 当日便签预览 / 补记入口
+Views/HabitsPage.xaml           习惯打卡：总览数字、每个习惯的七日圆点与打卡 / 编辑 / 归档
+Views/StatsPage.xaml            统计看板：8 枚数字卡、年度热力图、星期与月份分布、导出数据小结
+Views/SyncPage.xaml             同步与迁移：同步文件夹、自动 / 立即同步、规则说明、导入 Markdown 与整包导出
 Views/ChatBubble.cs             AI 对话气泡的显示模型
 Views/DoneToOpacityConverter.cs 待办完成态淡化用的值转换器
 Views/TruthyToVisibilityConverter.cs  「有优先级才显示」之类的小转换器
@@ -254,12 +291,16 @@ Services/BackupService.cs       数据备份与恢复（zip，保留最近 10 �
 Services/ExportService.cs       笔记导出 Markdown（当天 / 全部）
 Services/WeatherService.cs      联网天气、空气、地理编码、IP 定位、本地缓存
 Services/DailyInfoService.cs    每日信息聚合（有联网数据用实时，否则本地推算）
-Services/TodoStore.cs           按天保存的待办清单（优先级、排序、原子写、变更通知）
-Services/                       其余：设置、笔记、农历、开机启动、日志
+Services/TodoStore.cs           按天保存的待办清单（优先级、截止时间、标签、子步骤、筛选、原子写、变更通知）
+Services/HabitStore.cs          习惯与打卡记录：每天 / 每周目标、连续与最佳天数、归档、示例习惯
+Services/FocusStore.cs          专注记录：每次完成的分钟数、按天 / 周汇总
+Services/StatsService.cs        统计聚合：字数、写作天数、连续记录、待办完成率、习惯与专注、热力图与分布
+Services/SyncService.cs         同步文件夹三方合并：哈希基准、自动防抖同步、冲突副本、Markdown 导入与整包导出
+Services/                       其余：设置、笔记、农历、开机启动、日志、备份、导出
 Native/                         Win32 互操作：托盘、DWM 圆角、Acrylic、窗口子类化、热键
 Assets/                         图标与文档配图
 installer/setup/                自研安装程序（WPF / .NET Framework 4.7.2：安装向导、卸载器、目录校验、文件清单清理、静默升级）
-installer/build_setup.py        打包安装程序：读主项目版本号、生成 files.txt、嵌入载荷与卸载器，输出 dist\EasyNotebook-Setup-2.0.5-x64.exe
+installer/build_setup.py        打包安装程序：读主项目版本号、生成 files.txt、嵌入载荷与卸载器，输出 dist\EasyNotebook-Setup-2.1.0-x64.exe
 installer/EasyNotebook.wxs      旧版 WiX MSI 定义（1.9.9 及以前使用，2.0.0 起由自研安装程序替代）
 tools/                          开发期截图与图标脚本，运行时不需要
 ```

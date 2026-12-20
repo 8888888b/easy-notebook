@@ -272,6 +272,8 @@ public sealed partial class WidgetWindow : Window
     private void OnExternalNoteChanged(object? sender, NoteChangedEventArgs e)
     {
         if (ReferenceEquals(e.Source, this)) return;
+        // 卡片只显示今天：往日补记 / 同步拉回的旧文件不该覆盖今天的编辑框
+        if (e.Date.Date != _noteDay.Date && DateTime.Today != e.Date.Date) return;
         // 别的窗口写入了新一天的内容：先切到新的一天，别把今天的内容写回昨天的文件
         if (DateTime.Today != _noteDay)
         {

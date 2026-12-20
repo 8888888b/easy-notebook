@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="EasyNotebook.Views.CalendarPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid Margin="0,2,0,10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Style="{StaticResource PageTitle}" Text="日历" />
+                <TextBlock
+                    Style="{StaticResource PageSubtitle}"
+                    Text="按月看写作热力：点哪天，就能读或补记哪天的便签。" />
+            </StackPanel>
+            <StackPanel
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="8">
+                <Button
+                    Style="{StaticResource SettingButton}"
+                    Click="OnPrevMonth"
+                    Content="‹ 上月" />
+                <TextBlock
+                    x:Name="MonthTitleText"
+                    MinWidth="104"
+                    VerticalAlignment="Center"
+                    FontFamily="{StaticResource DisplayFont}"
+                    FontSize="18"
+                    FontWeight="SemiBold"
+                    Foreground="{ThemeResource TextPrimaryBrush}"
+                    TextAlignment="Center"
+                    Text="2026 年 12 月" />
+                <Button
+                    Style="{StaticResource SettingButton}"
+                    Click="OnNextMonth"
+                    Content="下月 ›" />
+                <Button
+                    Style="{StaticResource SettingButton}"
+                    Click="OnThisMonth"
+                    Content="回到本月" />
+            </StackPanel>
+        </Grid>
+
+        <Grid
+            Grid.Row="1"
+            Margin="0,16,0,0"
+            ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="330" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 月历 -->
+            <Border
+                Padding="16,14"
+                VerticalAlignment="Top"
+                Style="{StaticResource SettingsCard}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid ColumnSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            Grid.Column="0"
+                            HorizontalAlignment="Center"
+                            Style="{StaticResource SettingDesc}"
+                            Margin="0,0,0,4"
+                            Text="一" />
+                        <TextBlock
+                            Grid.Column="1"
+                            HorizontalAlignment="Center"
+                            Style="{StaticResource SettingDesc}"
+                            Margin="0,0,0,4"
+                            Text="二" />
+                        <TextBlock
+                            Grid.Column="2"
+                            HorizontalAlignment="Center"
+                            Style="{StaticResource SettingDesc}"
+                            Margin="0,0,0,4"
+                            Text="三" />
+                        <TextBlock
+                            Grid.Column="3"
+                            HorizontalAlignment="Center"
+                            Style="{StaticResource SettingDesc}"
+                            Margin="0,0,0,4"
+                            Text="四" />
+                        <TextBlock
+                            Grid.Column="4"
+                            HorizontalAlignment="Center"
+                            Style="{StaticResource SettingDesc}"
+                            Margin="0,0,0,4"
+                            Text="五" />
+                        <TextBlock
+                            Grid.Column="5"
+                            HorizontalAlignment="Center"
+                            Style="{StaticResource SettingDesc}"
+                            Margin="0,0,0,4"
+                            Text="六" />
+                        <TextBlock
+                            Grid.Column="6"
+                            HorizontalAlignment="Center"
+                            Style="{StaticResource SettingDesc}"
+                            Margin="0,0,0,4"
+                            Text="日" />
+                    </Grid>
+
+                    <TextBlock
+                        x:Name="MonthSummaryText"
+                        Grid.Row="1"
+                        Style="{StaticResource SettingDesc}"
+                        Margin="0,2,0,0"
+                        Text="这个月还没有记录。" />
+
+                    <Grid
+                        x:Name="CalGrid"
+                        Grid.Row="2"
+                        Margin="0,8,0,0"
+                        ColumnSpacing="6"
+                        RowSpacing="6" />
+                </Grid>
+            </Border>
+
+            <!-- 选中日期 -->
+            <Border
+                Grid.Column="1"
+                VerticalAlignment="Top"
+                Style="{StaticResource SettingsCard}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Padding="16,14,16,10" Spacing="2">
+                        <TextBlock
+                            x:Name="CalSelTitle"
+                            Style="{StaticResource SettingTitle}"
+                            Text="今天" />
+                        <TextBlock
+                            x:Name="CalSelMeta"
+                            Style="{StaticResource SettingDesc}"
+                            Margin="0" />
+                    </StackPanel>
+
+                    <Border Grid.Row="1" Style="{StaticResource SettingDivider}" />
+
+                    <ScrollViewer
+                        Grid.Row="2"
+                        Padding="14,10,14,6"
+                        VerticalScrollBarVisibility="Auto"
+                        VerticalScrollMode="Auto">
+                        <StackPanel Spacing="8">
+                            <TextBox
+                                x:Name="CalEditBox"
+                                MinHeight="190"
+                                Padding="10,8"
+                                AcceptsReturn="True"
+                                Background="{ThemeResource SurfaceQuietBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                FontFamily="{StaticResource UiFont}"
+                                FontSize="14"
+                                PlaceholderText="这一天还没有写东西，现在补记一段…"
+                                TextChanged="OnCalTextChanged"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                x:Name="CalSaveStatus"
+                                Style="{StaticResource SettingDesc}"
+                                Margin="0" />
+                            <TextBlock
+                                x:Name="CalTodoHeader"
+                                Margin="0,6,0,0"
+                                Style="{StaticResource SettingDesc}"
+                                Text="当天的待办" />
+                            <ItemsControl x:Name="CalTodoList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock
+                                            Margin="0,1"
+                                            FontFamily="{StaticResource UiFont}"
+                                            FontSize="12"
+                                            Foreground="{ThemeResource TextSecondaryBrush}"
+                                            Text="{Binding}"
+                                            TextWrapping="Wrap" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <Border Grid.Row="3" Style="{StaticResource SettingDivider}" />
+
+                    <Grid Grid.Row="4" Padding="16,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Style="{StaticResource SettingDesc}"
+                            Margin="0"
+                            Text="深色代表写得多" />
+                        <Button
+                            Grid.Column="1"
+                            Style="{StaticResource SettingButton}"
+                            Click="OnOpenInHome"
+                            Content="在首页继续写" />
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

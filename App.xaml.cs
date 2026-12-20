@@ -20,9 +20,18 @@ public partial class App : Application
     public AiService Ai { get; private set; } = null!;
     public AiInsightService AiInsight { get; private set; } = null!;
     public UpdateService Update { get; private set; } = null!;
+    public HabitStore Habits { get; private set; } = null!;
+    public FocusStore FocusLog { get; private set; } = null!;
+    public StatsService Stats { get; private set; } = null!;
+    public SyncService Sync { get; private set; } = null!;
     public WidgetWindow Widget { get; private set; } = null!;
     public MainWindow? Main { get; private set; }
     public TaskbarBandWindow? Band { get; private set; }
+
+    /// <summary>应用内通知（待办提醒、同步结果等），主窗口开着时显示成顶部 toast。</summary>
+    public event Action<string, string>? Notification;
+
+    private DispatcherQueueTimer? _reminderTimer;
 
     private QuickNoteWindow? _quickNote;
     private TrayIcon? _tray;
@@ -104,6 +113,9 @@ public partial class App : Application
             _bootSettings = null;
             NoteStore = new NoteStore(SettingsService.Folder);
             TodoStore = new TodoStore(SettingsService.Folder);
+            Habits = new HabitStore(SettingsService.Folder);
+            FocusLog = new FocusStore(SettingsService.Folder);
+            Stats = new StatsService(NoteStore, TodoStore, Habits, FocusLog, SettingsService);
             Weather = new WeatherService(SettingsService);
             Ai = new AiService(SettingsService, NoteStore, TodoStore, Weather);
             AiInsight = new AiInsightService(Ai, NoteStore, TodoStore, SettingsService);
@@ -122,6 +134,17 @@ public partial class App : Application
             InstallWindowHook();
             CreateTrayIcon();
             CreateBand();
+
+            // 同步服务：便签 / 待办 / 习惯任一处落盘后，防抖 1.8 秒镜像到用户选择的同步文件夹
+            Sync = new SyncService(SettingsService.Folder, NoteStore, TodoStore, Habits, SettingsService,
+                action => Widget.DispatcherQueue.TryEnqueue(() => action()));
+            NoteStore.NoteChanged += (_, e) =>
+            {
+                if (!ReferenceEquals(e.Source, Sync)) Sync.ScheduleAutoSync();
+            };
+            TodoStore.Changed += (_, _) => Sync.ScheduleAutoSync();
+            Habits.Changed += (_, _) => Sync.ScheduleAutoSync();
+            StartReminders();
 
             SettingsService.Changed += (_, _) =>
             {
@@ -172,6 +195,48 @@ public partial class App : Application
         {
             Log.Error("auto update", ex);
         }
+    }
+
+    // ---------------- 通知 / 提醒 ----------------
+
+    private void StartReminders()
+    {
+        try
+        {
+            _reminderTimer = Widget.DispatcherQueue.CreateTimer();
+            _reminderTimer.Interval = TimeSpan.FromSeconds(20);
+            _reminderTimer.IsRepeating = true;
+            _reminderTimer.Tick += (_, _) => CheckReminders();
+            _reminderTimer.Start();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("reminder timer", ex);
+        }
+    }
+
+    private void CheckReminders()
+    {
+        try
+        {
+            var due = TodoStore.TakeDueReminders(DateTime.Now);
+            foreach (var item in due)
+            {
+                Notify("待办到点啦", item.Text);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("reminders", ex);
+        }
+    }
+
+    /// <summary>同时走托盘气泡（主窗口没开也能看到）和主窗口顶部 toast。</summary>
+    public void Notify(string title, string detail)
+    {
+        try { _tray?.ShowBalloon(title, detail); } catch { }
+        try { if (SettingsService.Current.SoundEnabled) NativeMethods.MessageBeep(0x40); } catch { }
+        try { Notification?.Invoke(title, detail); } catch (Exception ex) { Log.Error("notify", ex); }
     }
 
     // ---------------- 窗口管理 ----------------

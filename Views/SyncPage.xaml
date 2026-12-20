@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="EasyNotebook.Views.SyncPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto">
+        <StackPanel Margin="0,2,0,24">
+            <TextBlock Style="{StaticResource PageTitle}" Text="同步与迁移" />
+            <TextBlock
+                Style="{StaticResource PageSubtitle}"
+                Text="选一个同步盘里的普通文件夹（OneDrive、坚果云、iCloud、百度网盘等），便签、待办、习惯会自动镜像过去；不用注册账号，应用本身不联网存储你的内容。" />
+
+            <TextBlock Style="{StaticResource SectionHeader}" Text="同步文件夹" />
+
+            <Border Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                    <Grid Style="{StaticResource SettingRow}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="3" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource SettingTitle}" Text="同步位置" />
+                            <TextBlock
+                                x:Name="SyncFolderText"
+                                Style="{StaticResource SettingDesc}"
+                                TextWrapping="Wrap"
+                                Text="还没有选择文件夹。" />
+                            <TextBlock
+                                x:Name="SyncLastText"
+                                Style="{StaticResource SettingDesc}"
+                                Text="选好之后点「立即同步」开始第一次同步。" />
+                        </StackPanel>
+                        <Button
+                            Grid.Column="1"
+                            Style="{StaticResource SettingButton}"
+                            Click="OnChooseFolder"
+                            Content="选择文件夹" />
+                        <Button
+                            Grid.Column="2"
+                            Margin="8,0,0,0"
+                            Style="{StaticResource SettingButton}"
+                            Click="OnOpenFolder"
+                            Content="打开" />
+                        <Button
+                            Grid.Column="3"
+                            Margin="8,0,0,0"
+                            Style="{StaticResource SettingButton}"
+                            Click="OnClearFolder"
+                            Content="清除" />
+                    </Grid>
+
+                    <Border Style="{StaticResource SettingDivider}" />
+
+                    <Grid Style="{StaticResource SettingRow}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="3" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource SettingTitle}" Text="自动同步" />
+                            <TextBlock
+                                Style="{StaticResource SettingDesc}"
+                                Text="便签、待办、习惯保存后自动同步（约 2 秒防抖）；同步盘会把文件夹带到你的其他设备。" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="SyncAutoSwitch"
+                            Grid.Column="1"
+                            Style="{StaticResource SettingSwitch}"
+                            Toggled="OnAutoToggled" />
+                    </Grid>
+
+                    <Border Style="{StaticResource SettingDivider}" />
+
+                    <Grid Style="{StaticResource SettingRow}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="3" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource SettingTitle}" Text="立即同步" />
+                            <TextBlock
+                                x:Name="SyncStatusText"
+                                Style="{StaticResource SettingDesc}"
+                                TextWrapping="Wrap"
+                                Text="把本机与同步文件夹做一次三方合并。" />
+                        </StackPanel>
+                        <Button
+                            x:Name="SyncNowButton"
+                            Grid.Column="1"
+                            Background="{ThemeResource AccentBrush}"
+                            BorderThickness="0"
+                            Click="OnSyncNow"
+                            Content="立即同步"
+                            Foreground="White"
+                            Style="{StaticResource SettingButton}" />
+                        <Button
+                            Grid.Column="2"
+                            Margin="8,0,0,0"
+                            Style="{StaticResource SettingButton}"
+                            Click="OnOpenConflicts"
+                            Content="冲突副本" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Style="{StaticResource SectionHeader}" Text="同步规则" />
+
+            <Border Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                    <Grid Style="{StaticResource SettingRow}">
+                        <StackPanel Spacing="3">
+                            <TextBlock Style="{StaticResource SettingTitle}" Text="同步哪些内容" />
+                            <TextBlock
+                                Style="{StaticResource SettingDesc}"
+                                Text="notes\*.md（每日便签）、todos\*.json（每日待办）、habits.json（习惯与打卡）。设置、AI 密钥与专注记录不会同步。" />
+                        </StackPanel>
+                    </Grid>
+                    <Border Style="{StaticResource SettingDivider}" />
+                    <Grid Style="{StaticResource SettingRow}">
+                        <StackPanel Spacing="3">
+                            <TextBlock Style="{StaticResource SettingTitle}" Text="两边都改过怎么办" />
+                            <TextBlock
+                                Style="{StaticResource SettingDesc}"
+                                Text="以上次同步时的哈希为基准：只有一边改了就同步那一边；两边都改了以本机为准，远处版本另存到「冲突副本」文件夹，哪边的内容都不会丢。" />
+                        </StackPanel>
+                    </Grid>
+                    <Border Style="{StaticResource SettingDivider}" />
+                    <Grid Style="{StaticResource SettingRow}">
+                        <StackPanel Spacing="3">
+                            <TextBlock Style="{StaticResource SettingTitle}" Text="文件放在哪里" />
+                            <TextBlock
+                                Style="{StaticResource SettingDesc}"
+                                Text="同步文件夹下会新建 EasyNotebookSync 子目录（notes、todos、habits.json），不会弄乱你原来的文件。" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Style="{StaticResource SectionHeader}" Text="导入与迁移" />
+
+            <Border Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                    <Grid Style="{StaticResource SettingRow}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="3" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource SettingTitle}" Text="导入 Markdown 文件夹" />
+                            <TextBlock
+                                Style="{StaticResource SettingDesc}"
+                                Text="把任意 .md 文件归入每日便签：文件名以 yyyy-MM-dd 开头就归到那一天，否则按修改日期；同一天已有内容会另起一段追加。" />
+                        </StackPanel>
+                        <Button
+                            Grid.Column="1"
+                            Style="{StaticResource SettingButton}"
+                            Click="OnImportFolder"
+                            Content="选择并导入" />
+                    </Grid>
+                    <Border Style="{StaticResource SettingDivider}" />
+                    <Grid Style="{StaticResource SettingRow}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="3" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource SettingTitle}" Text="导出全部数据" />
+                            <TextBlock
+                                Style="{StaticResource SettingDesc}"
+                                Text="把便签、待办、习惯、专注记录复制到一个新文件夹，方便换电脑或长期归档。" />
+                        </StackPanel>
+                        <Button
+                            Grid.Column="1"
+                            Style="{StaticResource SettingButton}"
+                            Click="OnExportFolder"
+                            Content="导出到文件夹" />
+                    </Grid>
+                    <Border Style="{StaticResource SettingDivider}" />
+                    <TextBlock
+                        x:Name="TransferResultText"
+                        Margin="16,12,16,14"
+                        Style="{StaticResource SettingDesc}"
+                        TextWrapping="Wrap"
+                        Text="导入或导出的结果会显示在这里。" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

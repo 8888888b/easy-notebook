@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="EasyNotebook.Views.StatsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto">
+        <StackPanel Margin="0,2,0,24">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Style="{StaticResource PageTitle}" Text="统计" />
+                    <TextBlock
+                        Style="{StaticResource PageSubtitle}"
+                        Text="写了多少、坚持了几天、待办与专注的完成情况，都汇总在这一页；还能导出成一份 Markdown 小结。" />
+                </StackPanel>
+                <Button
+                    x:Name="ExportReportButton"
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource SettingButton}"
+                    Click="OnExportReport"
+                    Content="导出数据小结" />
+            </Grid>
+
+            <TextBlock
+                x:Name="StatsStatusText"
+                Margin="0,10,0,0"
+                Style="{StaticResource SettingDesc}"
+                TextWrapping="Wrap"
+                Visibility="Collapsed" />
+
+            <!-- 关键数字 -->
+            <Grid Margin="0,16,0,0" ColumnSpacing="10" RowSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Border Padding="14,12" Style="{StaticResource SettingsCard}">
+                    <StackPanel Spacing="1">
+                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="累计字数" />
+                        <TextBlock x:Name="StatTotalWords" FontFamily="{StaticResource DisplayFont}" FontSize="22" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" Text="—" />
+                        <TextBlock x:Name="StatTotalHint" Style="{StaticResource SettingDesc}" Margin="0" Text="" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Padding="14,12" Style="{StaticResource SettingsCard}">
+                    <StackPanel Spacing="1">
+                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="写作天数" />
+                        <TextBlock x:Name="StatDays" FontFamily="{StaticResource DisplayFont}" FontSize="22" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" Text="—" />
+                        <TextBlock x:Name="StatDaysHint" Style="{StaticResource SettingDesc}" Margin="0" Text="" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Padding="14,12" Style="{StaticResource SettingsCard}">
+                    <StackPanel Spacing="1">
+                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="当前连续" />
+                        <TextBlock x:Name="StatStreak" FontFamily="{StaticResource DisplayFont}" FontSize="22" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" Text="—" />
+                        <TextBlock x:Name="StatStreakHint" Style="{StaticResource SettingDesc}" Margin="0" Text="" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="3" Padding="14,12" Style="{StaticResource SettingsCard}">
+                    <StackPanel Spacing="1">
+                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="待办完成率" />
+                        <TextBlock x:Name="StatTodoRate" FontFamily="{StaticResource DisplayFont}" FontSize="22" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" Text="—" />
+                        <TextBlock x:Name="StatTodoHint" Style="{StaticResource SettingDesc}" Margin="0" Text="" />
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Row="1" Padding="14,12" Style="{StaticResource SettingsCard}">
+                    <StackPanel Spacing="1">
+                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="今天 / 本月" />
+                        <TextBlock x:Name="StatToday" FontFamily="{StaticResource DisplayFont}" FontSize="22" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" Text="—" />
+                        <TextBlock x:Name="StatTodayHint" Style="{StaticResource SettingDesc}" Margin="0" Text="" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Row="1" Grid.Column="1" Padding="14,12" Style="{StaticResource SettingsCard}">
+                    <StackPanel Spacing="1">
+                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="习惯打卡" />
+                        <TextBlock x:Name="StatHabit" FontFamily="{StaticResource DisplayFont}" FontSize="22" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" Text="—" />
+                        <TextBlock x:Name="StatHabitHint" Style="{StaticResource SettingDesc}" Margin="0" Text="" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Row="1" Grid.Column="2" Padding="14,12" Style="{StaticResource SettingsCard}">
+                    <StackPanel Spacing="1">
+                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="专注时长" />
+                        <TextBlock x:Name="StatFocus" FontFamily="{StaticResource DisplayFont}" FontSize="22" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" Text="—" />
+                        <TextBlock x:Name="StatFocusHint" Style="{StaticResource SettingDesc}" Margin="0" Text="" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Row="1" Grid.Column="3" Padding="14,12" Style="{StaticResource SettingsCard}">
+                    <StackPanel Spacing="1">
+                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="最长连续" />
+                        <TextBlock x:Name="StatBestStreak" FontFamily="{StaticResource DisplayFont}" FontSize="22" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" Text="—" />
+                        <TextBlock x:Name="StatBestHint" Style="{StaticResource SettingDesc}" Margin="0" Text="" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- 热力图 -->
+            <Border Margin="0,14,0,0" Padding="16,14" Style="{StaticResource SettingsCard}">
+                <StackPanel Spacing="10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource SettingTitle}" Text="写作热力图 · 过去一年" />
+                        <TextBlock x:Name="HeatMetaText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource SettingDesc}" Margin="0" Text="" />
+                    </Grid>
+                    <ScrollViewer
+                        HorizontalScrollBarVisibility="Auto"
+                        HorizontalScrollMode="Auto"
+                        VerticalScrollBarVisibility="Disabled"
+                        VerticalScrollMode="Disabled">
+                        <Grid x:Name="HeatGrid" />
+                    </ScrollViewer>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock VerticalAlignment="Center" Style="{StaticResource SettingDesc}" Margin="0" Text="写得少" />
+                        <Border x:Name="Legend1" Width="11" Height="11" CornerRadius="2.5" />
+                        <Border x:Name="Legend2" Width="11" Height="11" CornerRadius="2.5" />
+                        <Border x:Name="Legend3" Width="11" Height="11" CornerRadius="2.5" />
+                        <Border x:Name="Legend4" Width="11" Height="11" CornerRadius="2.5" />
+                        <TextBlock VerticalAlignment="Center" Style="{StaticResource SettingDesc}" Margin="0" Text="写得多 · 悬停看某一天" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- 分布 -->
+            <Grid Margin="0,14,0,0" ColumnSpacing="14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Padding="16,14" Style="{StaticResource SettingsCard}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Style="{StaticResource SettingTitle}" Text="星期几写得最多" />
+                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="近 12 周按星期汇总的字数" />
+                        <StackPanel x:Name="WeekdayChart" Spacing="7" Margin="0,6,0,0" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Padding="16,14" Style="{StaticResource SettingsCard}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Style="{StaticResource SettingTitle}" Text="近 6 个月" />
+                        <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="每个月的字数与写作天数" />
+                        <StackPanel x:Name="MonthChart" Spacing="7" Margin="0,6,0,0" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- 说明 -->
+            <TextBlock
+                Margin="2,14,0,0"
+                Style="{StaticResource SettingDesc}"
+                Text="数字来自本机的便签、待办、习惯与专注记录，不会上传到任何服务器。" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

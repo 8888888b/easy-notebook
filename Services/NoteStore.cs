@@ -82,7 +82,22 @@ public sealed class NoteStore
             File.WriteAllText(tmp, ToCrLf(text), new UTF8Encoding(false));
             File.Move(tmp, path, true);
             LastSavedTime = DateTime.Now;
-            NoteChanged?.Invoke(this, new NoteChangedEventArgs(text ?? string.Empty, source));
+            NoteChanged?.Invoke(this, new NoteChangedEventArgs(text ?? string.Empty, source, date.Date));
+        }
+        catch { /* ignore */ }
+    }
+
+    /// <summary>
+    /// 外部（同步 / 导入）改写了某天的文件后广播一次，让正在显示这一天的窗口重新读盘。
+    /// </summary>
+    public void PublishExternal(DateTime date)
+    {
+        try
+        {
+            var d = date.Date;
+            if (!File.Exists(PathFor(d))) return;
+            var text = ToCr(File.ReadAllText(PathFor(d), Encoding.UTF8));
+            NoteChanged?.Invoke(this, new NoteChangedEventArgs(text, this, d));
         }
         catch { /* ignore */ }
     }
@@ -165,12 +180,15 @@ public sealed class NoteDigest
 
 public sealed class NoteChangedEventArgs : EventArgs
 {
-    public NoteChangedEventArgs(string text, object? source)
+    public NoteChangedEventArgs(string text, object? source, DateTime date)
     {
         Text = text;
         Source = source;
+        Date = date.Date;
     }
 
     public string Text { get; }
     public object? Source { get; }
+    /// <summary>写入的是哪一天的文件；跨窗口编辑往日便签时靠它区分，别把别的日期内容塞进今天。</summary>
+    public DateTime Date { get; }
 }

@@ -1,14 +1,16 @@
-"""打包方寸便签安装程序：发布产物 -> payload.zip -> 嵌入 unins.exe 与文件清单 -> dist/EasyNotebook-Setup-<ver>.exe
+"""打包方寸便签安装程序：发布产物 -> 精简 -> payload.tar.xz -> 嵌入 unins.exe 与文件清单 -> dist/EasyNotebook-Setup-<ver>.exe
 
 版本号统一取自 EasyNotebook.csproj 的 <Version>，同时通过 -p:SetupVersion 注入安装程序，
 避免应用、安装包文件名、注册表显示版本三处不一致。
 """
+import lzma
 import os
 import re
 import shutil
 import subprocess
 import sys
-import zipfile
+import tarfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PUBLISH = os.path.join(ROOT, "publish")
@@ -17,6 +19,47 @@ BUILD = os.path.join(ROOT, "installer", "build")
 DIST = os.path.join(ROOT, "dist")
 CSPROJ = os.path.join(SETUP, "EasyNotebookSetup.csproj")
 APP_CSPROJ = os.path.join(ROOT, "EasyNotebook.csproj")
+
+# 应用运行完全用不到、但会被 SDK 一并带进发布目录的文件（`WinUIEdit.dll` 是 TextBox 等控件编辑内核，不能删）
+UNUSED_FILES = {
+    # 调试 / 诊断：随包发布只会占地方
+    "mscordaccore.dll",
+    "mscordbi.dll",
+    "Microsoft.DiaSymReader.Native.amd64.dll",
+    # 设计器 / 旧版 Phone 控件 / 系统小组件集成 / WebView2 / OAuth 投影：本项目均未使用
+    "Microsoft.UI.Designer.dll",
+    "Microsoft.UI.Xaml.Phone.dll",
+    "Microsoft.Windows.Widgets.dll",
+    "Microsoft.Web.WebView2.Core.dll",
+    "Microsoft.Web.WebView2.Core.Projection.dll",
+    "Microsoft.Security.Authentication.OAuth.Projection.dll",
+    "Microsoft.Security.Authentication.OAuth.winmd",
+    # 用不到的 BCL 程序集（启动与各功能冒烟验证过）
+    "System.Private.DataContractSerialization.dll",
+    "System.Private.Xml.dll",
+    "System.Private.Xml.Linq.dll",
+    "System.Net.Mail.dll",
+    "System.Net.HttpListener.dll",
+    "System.Net.Quic.dll",
+    "msquic.dll",
+    "System.Transactions.Local.dll",
+    "System.Linq.Parallel.dll",
+    "System.Numerics.Tensors.dll",
+    "System.Threading.Tasks.Dataflow.dll",
+    "Microsoft.VisualBasic.Core.dll",
+    "Microsoft.VisualBasic.dll",
+    "Microsoft.CSharp.dll",
+    "System.Collections.Immutable.dll",
+    "System.Reflection.Metadata.dll",
+    "System.ComponentModel.TypeConverter.dll",
+    "System.Data.Common.dll",
+}
+
+# 只保留界面用到的语言资源（英文 + 简体中文），其余语言目录移除
+KEEP_LOCALES = {"en-US", "zh-CN"}
+
+# xz 预设：6 在「安装包体积 / 打包耗时 / 解压内存」之间最均衡
+XZ_PRESET = 6
 
 
 def read_version():
@@ -33,28 +76,57 @@ def run(cmd):
     subprocess.run(cmd, check=True)
 
 
+def trim_publish():
+    """删除发布目录里用不到的运行库、调试文件与多余语言资源，显著减小安装包与安装后占用。"""
+    before = sum(
+        os.path.getsize(os.path.join(dp, f))
+        for dp, _, fn in os.walk(PUBLISH) for f in fn
+    )
+    removed = 0
+    for name in list(os.listdir(PUBLISH)):
+        full = os.path.join(PUBLISH, name)
+        if os.path.isdir(full):
+            # 语言资源目录形如 en-US / zh-CN / quz-PE
+            if len(name) == 5 and name[2] == "-" and name not in KEEP_LOCALES:
+                removed += sum(os.path.getsize(os.path.join(full, f)) for f in os.listdir(full))
+                shutil.rmtree(full)
+            continue
+        if name in UNUSED_FILES or name.startswith("mscordaccore_") or name.lower().endswith(".pdb"):
+            removed += os.path.getsize(full)
+            os.remove(full)
+    after = before - removed
+    print(f"trim: -{removed / 1048576:.1f} MB -> {after / 1048576:.1f} MB", flush=True)
+    return after
+
+
 def payload_files():
     items = []
     for dp, dn, fn in os.walk(PUBLISH):
+        dn.sort()
         for f in sorted(fn):
-            if f.lower().endswith(".pdb"):
-                continue
             full = os.path.join(dp, f)
             rel = os.path.relpath(full, PUBLISH).replace("\\", "/")
             items.append((full, rel))
+    items.sort(key=lambda x: x[1])
     return items
 
 
-def make_payload(files):
-    zpath = os.path.join(BUILD, "payload.zip")
+def make_payload(files, raw_bytes):
+    """打成单个 tar.xz 流：比逐个 deflate 的 zip 小约 30%，安装时交给系统自带 tar.exe 解压。"""
+    zpath = os.path.join(BUILD, "payload.tar.xz")
     if os.path.exists(zpath):
         os.remove(zpath)
-    raw = 0
-    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for full, rel in files:
-            z.write(full, rel)
-            raw += os.path.getsize(full)
-    print(f"payload: {len(files)} files, raw {raw / 1048576:.1f} MB -> zip {os.path.getsize(zpath) / 1048576:.1f} MB")
+    t0 = time.time()
+    with lzma.open(zpath, "wb", preset=XZ_PRESET) as stream:
+        with tarfile.open(fileobj=stream, mode="w") as tar:
+            for full, rel in files:
+                info = tar.gettarinfo(full, arcname=rel)
+                info.uid = info.gid = 0
+                info.uname = info.gname = ""
+                with open(full, "rb") as fh:
+                    tar.addfile(info, fh)
+    print(f"payload.tar.xz: {len(files)} files, raw {raw_bytes / 1048576:.1f} MB -> "
+          f"{os.path.getsize(zpath) / 1048576:.1f} MB ({time.time() - t0:.0f}s)", flush=True)
     return zpath
 
 
@@ -69,10 +141,11 @@ def make_file_list(files):
     return fpath
 
 
-def build_unins(version, files):
+def build_unins(version, files, payload_bytes):
     os.makedirs(BUILD, exist_ok=True)
     run(["dotnet", "build", CSPROJ, "-c", "Release", "-t:Rebuild", "-v", "q", "-nologo",
-         "-p:SetupVersion=" + version, "-p:UninsFiles=" + files])
+         "-p:SetupVersion=" + version, "-p:UninsFiles=" + files,
+         "-p:PayloadBytes=" + str(payload_bytes)])
     src = os.path.join(SETUP, "bin", "Release", "net472", "EasyNotebookSetup.exe")
     dst = os.path.join(BUILD, "unins.exe")
     shutil.copy2(src, dst)
@@ -80,14 +153,16 @@ def build_unins(version, files):
     return dst
 
 
-def build_setup(version, unins, payload, files):
+def build_setup(version, unins, payload, files, payload_bytes):
     out = os.path.join(BUILD, "out")
     if os.path.exists(out):
         shutil.rmtree(out)
     os.makedirs(out)
     run(["dotnet", "build", CSPROJ, "-c", "Release", "-t:Rebuild", "-v", "q", "-nologo",
          "-p:SetupVersion=" + version, "-p:UninsFiles=" + files,
-         "-p:PayloadZip=" + payload, "-p:UninsExe=" + unins, "-p:OutputPath=" + out + "\\"])
+         "-p:PayloadTarXz=" + payload, "-p:UninsExe=" + unins,
+         "-p:PayloadBytes=" + str(payload_bytes),
+         "-p:OutputPath=" + out + "\\"])
     exe = os.path.join(out, "EasyNotebookSetup.exe")
     final = os.path.join(DIST, f"EasyNotebook-Setup-{version}-x64.exe")
     os.makedirs(DIST, exist_ok=True)
@@ -102,11 +177,13 @@ def main():
     if not os.path.exists(os.path.join(PUBLISH, "EasyNotebook.exe")):
         print("publish 目录缺少 EasyNotebook.exe，请先 dotnet publish")
         sys.exit(1)
+    raw_bytes = trim_publish()
     files = payload_files()
-    payload = make_payload(files)
+    raw_bytes = sum(os.path.getsize(full) for full, _ in files)
+    payload = make_payload(files, raw_bytes)
     flist = make_file_list(files)
-    unins = build_unins(version, flist)
-    final = build_setup(version, unins, payload, flist)
+    unins = build_unins(version, flist, raw_bytes)
+    final = build_setup(version, unins, payload, flist, raw_bytes)
     print("done:", final)
 
 

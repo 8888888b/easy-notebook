@@ -27,6 +27,19 @@ using Windows.ApplicationModel.DataTransfer;
 
 namespace EasyNotebook.Views;
 
+/// <summary>待办列表的一行：模型 + 预先算好的说明文字与颜色，模板里直接绑定。</summary>
+public sealed class TodoRowView
+{
+    public TodoItem Item { get; init; } = null!;
+    public string Text => Item.Text;
+    public string PriorityMark => Item.PriorityMark;
+    public bool HasPriority => Item.HasPriority;
+    public bool Done => Item.Done;
+    public string MetaText { get; init; } = string.Empty;
+    public bool HasMeta => MetaText.Length > 0;
+    public Brush MetaBrush { get; init; } = null!;
+}
+
 /// <summary>常规主窗口：左侧分组导航 + Windows 11「设置」风格的卡片页。</summary>
 public sealed partial class MainWindow : Window
 {
@@ -46,6 +59,10 @@ public sealed partial class MainWindow : Window
     private const int PageThemeIndex = 8;
     private const int PageStartupIndex = 9;
     private const int PageAboutIndex = 10;
+    private const int PageCalendarIndex = 11;
+    private const int PageHabitsIndex = 12;
+    private const int PageStatsIndex = 13;
+    private const int PageSyncIndex = 14;
 
     private readonly SettingsService _settingsService;
     private readonly AppSettings _settings;
@@ -58,8 +75,14 @@ public sealed partial class MainWindow : Window
     private readonly ExportService _export;
     private readonly BackupService _backup;
     private readonly UpdateService _update;
+    private readonly HabitStore _habits;
+    private readonly FocusStore _focusLog;
+    private readonly StatsService _stats;
+    private readonly SyncService _sync;
     private bool _updateClosed;
     private bool _updateInstalling;
+    private readonly DispatcherTimer _toastTimer = new();
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _introTimer;
 
     private readonly DispatcherTimer _saveTimer = new();
     private readonly DispatcherTimer _weatherTimer = new();
@@ -109,6 +132,7 @@ public sealed partial class MainWindow : Window
     private bool _backdropOk;
     private double _pendingGlass;
     private string _historyFilter = string.Empty;
+    private string _todoFilter = "all";
     private int _page = PageNoteIndex;
     private DateTime _currentDay = DateTime.Today;
     private DateTime _noteDay = DateTime.Today;
@@ -134,6 +158,10 @@ public sealed partial class MainWindow : Window
         _export = new ExportService(settingsService.Folder);
         _backup = new BackupService(settingsService.Folder);
         _update = App.Current.Update;
+        _habits = App.Current.Habits;
+        _focusLog = App.Current.FocusLog;
+        _stats = App.Current.Stats;
+        _sync = App.Current.Sync;
 
         Title = "方寸便签";
         ExtendsContentIntoTitleBar = true;
@@ -160,6 +188,13 @@ public sealed partial class MainWindow : Window
 
         _focusTimer.Interval = TimeSpan.FromSeconds(1);
         _focusTimer.Tick += (_, _) => OnFocusTick();
+
+        _toastTimer.Interval = TimeSpan.FromSeconds(3.6);
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            ToastHost.Visibility = Visibility.Collapsed;
+        };
         _focusTotalSeconds = Math.Clamp(_settings.FocusMinutes, 5, 180) * 60;
         _focusRemaining = _focusTotalSeconds;
 
@@ -185,6 +220,22 @@ public sealed partial class MainWindow : Window
         UpdateThemeTiles();
         UpdateFocusUi();
         RefreshToolsPage();
+
+        PageCalendar.Init(_noteStore, _todoStore);
+        PageCalendar.OpenDayRequested += OnCalendarOpenDay;
+        PageCalendar.NoteEdited += OnCalendarNoteEdited;
+        PageHabits.Init(_habits);
+        PageHabits.Notified += ShowToast;
+        PageStats.Init(_stats);
+        PageStats.Notified += ShowToast;
+        PageSync.Init(_sync, _settingsService);
+        PageSync.Notified += ShowToast;
+        App.Current.Notification += ShowToast;
+        _habits.Changed += OnHabitsChanged;
+        _focusLog.Changed += OnFocusChanged;
+        _sync.Synced += OnSyncSynced;
+        RefreshHome();
+
         AboutSubtitle.Text = $"方寸便签 {AppInfo.VersionText} · WinUI 3 · MIT 许可";
         FooterVersionText.Text = $"{AppInfo.DisplayVersion} · 本地存储 · 开源";
         RefreshUpdateUi();
@@ -193,6 +244,26 @@ public sealed partial class MainWindow : Window
 
         AppWindow.Closing += OnAppWindowClosing;
         Closed += OnClosed;
+
+        // 升级到 2.1.0 后第一次打开：一条轻提示介绍新页面（只出现一次）
+        if (!_settings.WhatsNewSeen)
+        {
+            try
+            {
+                _settingsService.Update(s => s.WhatsNewSeen = true);
+                _introTimer = DispatcherQueue.CreateTimer();
+                _introTimer.Interval = TimeSpan.FromMilliseconds(1500);
+                _introTimer.IsRepeating = false;
+                _introTimer.Tick += (_, _) =>
+                {
+                    _introTimer?.Stop();
+                    ShowToast("2.1.0 新功能", "日历热力、习惯打卡、统计看板、待办 2.0、同步与迁移，首页也重新做过了。");
+                };
+                _introTimer.Start();
+            }
+            catch (Exception ex) { Log.Error("whats new", ex); }
+        }
+
         _weatherTimer.Start();
         _dayTimer.Start();
 
@@ -320,11 +391,16 @@ public sealed partial class MainWindow : Window
         PageTheme.Visibility = page == PageThemeIndex ? Visibility.Visible : Visibility.Collapsed;
         PageStartup.Visibility = page == PageStartupIndex ? Visibility.Visible : Visibility.Collapsed;
         PageAbout.Visibility = page == PageAboutIndex ? Visibility.Visible : Visibility.Collapsed;
+        PageCalendar.Visibility = page == PageCalendarIndex ? Visibility.Visible : Visibility.Collapsed;
+        PageHabits.Visibility = page == PageHabitsIndex ? Visibility.Visible : Visibility.Collapsed;
+        PageStats.Visibility = page == PageStatsIndex ? Visibility.Visible : Visibility.Collapsed;
+        PageSync.Visibility = page == PageSyncIndex ? Visibility.Visible : Visibility.Collapsed;
 
         switch (page)
         {
             case PageNoteIndex:
                 NoteBox.Focus(FocusState.Programmatic);
+                RefreshHome();
                 break;
             case PageTodayIndex:
                 RefreshInfo();
@@ -359,6 +435,18 @@ public sealed partial class MainWindow : Window
                     _ = CheckForUpdatesAsync(false);
                 }
                 break;
+            case PageCalendarIndex:
+                PageCalendar.Show();
+                break;
+            case PageHabitsIndex:
+                PageHabits.Show();
+                break;
+            case PageStatsIndex:
+                PageStats.Show();
+                break;
+            case PageSyncIndex:
+                PageSync.Show();
+                break;
         }
     }
 
@@ -378,6 +466,10 @@ public sealed partial class MainWindow : Window
             8 => NavTheme,
             9 => NavStartup,
             10 => NavAbout,
+            11 => NavCalendar,
+            12 => NavHabits,
+            13 => NavStats,
+            14 => NavSync,
             _ => NavNote
         }).IsChecked = true;
         _suppressNav = false;
@@ -392,6 +484,7 @@ public sealed partial class MainWindow : Window
         _suppressTextChanged = true;
         NoteBox.Text = _noteStore.Load(_noteDay);
         _suppressTextChanged = false;
+        if (NoteCardTitle != null) NoteCardTitle.Text = "今日便签";
         UpdateWordCount();
         UpdateSaveStatus();
     }
@@ -407,6 +500,17 @@ public sealed partial class MainWindow : Window
     private void OnExternalNoteChanged(object? sender, NoteChangedEventArgs e)
     {
         if (ReferenceEquals(e.Source, this)) return;
+        // 别的日期（往日补记 / 同步拉取）不要塞进今天正在编辑的编辑框
+        if (e.Date.Date != _noteDay.Date)
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_page == PageHistoryIndex) LoadHistory();
+                if (_page == PageCalendarIndex && e.Source is not CalendarPage) PageCalendar.Show();
+                if (_page == PageStatsIndex) PageStats.Refresh();
+            });
+            return;
+        }
         DispatcherQueue.TryEnqueue(() =>
         {
             _suppressTextChanged = true;
@@ -415,6 +519,7 @@ public sealed partial class MainWindow : Window
             UpdateWordCount();
             UpdateSaveStatus();
             if (_page == PageHistoryIndex) LoadHistory();
+            if (_page == PageCalendarIndex && e.Source is not CalendarPage) PageCalendar.Show();
         });
     }
 
@@ -474,6 +579,8 @@ public sealed partial class MainWindow : Window
             ToolsGoalBar.Maximum = goal;
             ToolsGoalBar.Value = Math.Min(count, goal);
         }
+
+        UpdateHomeWords(count);
     }
 
     private void UpdateSaveStatus()
@@ -487,23 +594,87 @@ public sealed partial class MainWindow : Window
 
     private void RenderTodos()
     {
-        var items = _todoStore.Sorted.ToList();
-        TodoList.ItemsSource = items;
+        var all = _todoStore.Sorted.ToList();
+        var doneAll = all.Count(i => i.Done);
+        var openAll = all.Count - doneAll;
+        var overdueAll = all.Count(i => i.IsOverdue);
+
+        var items = _todoFilter switch
+        {
+            "open" => all.Where(i => !i.Done).ToList(),
+            "done" => all.Where(i => i.Done).ToList(),
+            "overdue" => all.Where(i => i.IsOverdue).ToList(),
+            _ => all
+        };
+
+        var inkFaint = ResBrush("TextTertiaryBrush", Color.FromArgb(0x72, 0x16, 0x18, 0x1D));
+        var ji = ResBrush("JiBrush", Color.FromArgb(255, 0xC4, 0x2B, 0x1C));
+        TodoList.ItemsSource = items.Select(item =>
+        {
+            var parts = new List<string>();
+            if (item.HasDue) parts.Add(item.DueText);
+            if (item.HasTags) parts.Add(item.TagsText);
+            if (item.HasSubTasks) parts.Add(item.SubTaskText);
+            var meta = string.Join(" · ", parts);
+            return new TodoRowView
+            {
+                Item = item,
+                MetaText = meta,
+                MetaBrush = item.IsOverdue ? ji : inkFaint
+            };
+        }).ToList();
 
         TodoEmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        TodoEmptyLabel.Text = all.Count == 0
+            ? "还没有待办。写下第一件事吧。"
+            : _todoFilter switch
+            {
+                "open" => "没有未完成的待办，全部清空了。",
+                "done" => "还没有完成的待办，去勾掉一项吧。",
+                "overdue" => "没有逾期的待办，节奏很稳。",
+                _ => "这个筛选下没有待办。"
+            };
 
-        var urgent = _todoStore.UrgentCount;
-        TodoSummaryText.Text = items.Count == 0
+        // 筛选按钮：选中项填主题色，其余保持设置按钮样式
+        var filters = new (Button Button, string Label, int Count, bool Active)[]
+        {
+            (TodoFilterAll, "全部", all.Count, _todoFilter == "all"),
+            (TodoFilterOpen, "未完成", openAll, _todoFilter == "open"),
+            (TodoFilterDone, "已完成", doneAll, _todoFilter == "done"),
+            (TodoFilterOverdue, "已逾期", overdueAll, _todoFilter == "overdue")
+        };
+        foreach (var f in filters)
+        {
+            f.Button.Content = $"{f.Label} {f.Count}";
+            if (f.Active)
+            {
+                f.Button.Background = AccentRes;
+                f.Button.Foreground = new SolidColorBrush(Colors.White);
+                f.Button.BorderThickness = new Thickness(0);
+            }
+            else
+            {
+                f.Button.Background = ResBrush("ControlBgBrush", Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF));
+                f.Button.Foreground = ResBrush("TextPrimaryBrush", Color.FromArgb(0xFF, 0x16, 0x18, 0x1D));
+                f.Button.BorderThickness = new Thickness(1);
+            }
+        }
+
+        var urgent = all.Count(i => !i.Done && i.Priority >= 1);
+        TodoSummaryText.Text = all.Count == 0
             ? "0 项"
-            : urgent > 0
-                ? $"{_todoStore.Remaining} 项未完成 · 共 {items.Count} 项 · {urgent} 项标了优先级"
-                : $"{_todoStore.Remaining} 项未完成 · 共 {items.Count} 项";
+            : overdueAll > 0
+                ? $"{openAll} 项未完成 · 共 {all.Count} 项 · {overdueAll} 项已逾期"
+                : urgent > 0
+                    ? $"{openAll} 项未完成 · 共 {all.Count} 项 · {urgent} 项标了优先级"
+                    : $"{openAll} 项未完成 · 共 {all.Count} 项";
 
         // 没有已完成项时「清除已完成」就没有意义，置灰避免空点
-        TodoClearDoneButton.IsEnabled = _todoStore.Total > _todoStore.Remaining;
+        TodoClearDoneButton.IsEnabled = doneAll > 0;
 
         UpdateTodoBadge();
         RefreshTodayTodo();
+        RefreshHome();
     }
 
     private void UpdateTodoBadge()
@@ -542,7 +713,8 @@ public sealed partial class MainWindow : Window
 
     private void OnTodoChecked(object sender, RoutedEventArgs e)
     {
-        if (sender is not CheckBox { DataContext: TodoItem item } box) return;
+        if (sender is not CheckBox { DataContext: TodoRowView row } box) return;
+        var item = row.Item;
 
         // 列表重建时也会触发一次，此时控件状态与模型一致，直接忽略
         if (box.IsChecked == item.Done) return;
@@ -553,16 +725,222 @@ public sealed partial class MainWindow : Window
 
     private void OnRemoveTodo(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { DataContext: TodoItem item }) return;
-        _todoStore.Remove(item.Id);
+        if (sender is not Button { DataContext: TodoRowView row }) return;
+        _todoStore.Remove(row.Item.Id);
         RenderTodos();
     }
 
     private void OnCycleTodoPriority(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { DataContext: TodoItem item }) return;
-        _todoStore.CyclePriority(item.Id);
+        if (sender is not Button { DataContext: TodoRowView row }) return;
+        _todoStore.CyclePriority(row.Item.Id);
         RenderTodos();
+    }
+
+    private void OnTodoFilterClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string key }) return;
+        _todoFilter = key;
+        RenderTodos();
+    }
+
+    private async void OnEditTodo(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: TodoRowView row } || Root.XamlRoot == null) return;
+        var item = row.Item;
+
+        var titleBox = new TextBox
+        {
+            Text = item.Text,
+            PlaceholderText = "待办内容",
+            FontFamily = new FontFamily("Segoe UI Variable Text"),
+            FontSize = 13.5
+        };
+
+        var dueSwitch = new ToggleSwitch
+        {
+            OnContent = "有截止",
+            OffContent = "无截止",
+            IsOn = item.HasDue,
+            MinWidth = 0
+        };
+        var initialDay = (item.DueAt ?? DateTime.Today.AddHours(9)).Date;
+        var initialTime = item.HasDue && item.DueHasTime
+            ? (item.DueAt ?? DateTime.Today).TimeOfDay
+            : new TimeSpan(9, 0, 0);
+        var datePicker = new CalendarDatePicker
+        {
+            Date = new DateTimeOffset(initialDay),
+            PlaceholderText = "选择日期",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            IsEnabled = item.HasDue
+        };
+        var timePicker = new TimePicker
+        {
+            ClockIdentifier = "24HourClock",
+            MinuteIncrement = 5,
+            Time = initialTime,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            IsEnabled = item.HasDue && item.DueHasTime
+        };
+        var allDayCheck = new CheckBox
+        {
+            Content = "全天（只记日期，不设具体时刻）",
+            IsChecked = item.HasDue && !item.DueHasTime,
+            IsEnabled = item.HasDue
+        };
+        dueSwitch.Toggled += (_, _) =>
+        {
+            var on = dueSwitch.IsOn;
+            datePicker.IsEnabled = on;
+            allDayCheck.IsEnabled = on;
+            timePicker.IsEnabled = on && allDayCheck.IsChecked != true;
+        };
+        allDayCheck.Checked += (_, _) => timePicker.IsEnabled = false;
+        allDayCheck.Unchecked += (_, _) => timePicker.IsEnabled = dueSwitch.IsOn;
+
+        var tagsBox = new TextBox
+        {
+            Text = string.Join(" ", item.Tags.Select(t => "#" + t)),
+            PlaceholderText = "用空格分开，例如：#工作 #阅读",
+            FontFamily = new FontFamily("Segoe UI Variable Text"),
+            FontSize = 13
+        };
+
+        // 子步骤：每行一个勾选框、一个输入框和一个删除按钮
+        var subsPanel = new StackPanel { Spacing = 4 };
+        var subRows = new List<(CheckBox Done, TextBox Text)>();
+        void AddSubRow(string text, bool done)
+        {
+            var line = new Grid { ColumnSpacing = 6 };
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var cb = new CheckBox { IsChecked = done, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+            var tb = new TextBox { Text = text, PlaceholderText = "这一步要做什么", FontSize = 12.5 };
+            var del = new Button
+            {
+                Content = "\uE74D",
+                FontFamily = new FontFamily("Segoe Fluent Icons"),
+                FontSize = 11,
+                Width = 28,
+                Height = 28,
+                Padding = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0)
+            };
+            line.Children.Add(cb);
+            Grid.SetColumn(tb, 1);
+            line.Children.Add(tb);
+            Grid.SetColumn(del, 2);
+            line.Children.Add(del);
+            var entry = (Done: cb, Text: tb);
+            subRows.Add(entry);
+            del.Click += (_, _) =>
+            {
+                subRows.Remove(entry);
+                subsPanel.Children.Remove(line);
+            };
+            subsPanel.Children.Add(line);
+        }
+        foreach (var step in item.SubTasks) AddSubRow(step.Text, step.Done);
+
+        var addStepButton = new Button
+        {
+            Content = "＋ 添加一步",
+            Style = (Style)Application.Current.Resources["SettingButton"],
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(10, 4, 10, 4),
+            FontSize = 12
+        };
+        addStepButton.Click += (_, _) => AddSubRow(string.Empty, false);
+
+        var descStyle = (Style)Application.Current.Resources["SettingDesc"];
+        var panel = new StackPanel { Spacing = 6, MinWidth = 360 };
+        panel.Children.Add(new TextBlock { Text = "内容", Style = descStyle, Margin = new Thickness(0) });
+        panel.Children.Add(titleBox);
+        panel.Children.Add(new TextBlock { Text = "截止时间", Style = descStyle, Margin = new Thickness(0, 6, 0, 0) });
+        panel.Children.Add(dueSwitch);
+        var dueRow = new Grid { ColumnSpacing = 8 };
+        dueRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
+        dueRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        dueRow.Children.Add(datePicker);
+        Grid.SetColumn(timePicker, 1);
+        dueRow.Children.Add(timePicker);
+        panel.Children.Add(dueRow);
+        panel.Children.Add(allDayCheck);
+        panel.Children.Add(new TextBlock { Text = "标签", Style = descStyle, Margin = new Thickness(0, 6, 0, 0) });
+        panel.Children.Add(tagsBox);
+        panel.Children.Add(new TextBlock { Text = "子步骤", Style = descStyle, Margin = new Thickness(0, 6, 0, 0) });
+        panel.Children.Add(subsPanel);
+        panel.Children.Add(addStepButton);
+
+        var dialog = new ContentDialog
+        {
+            Title = "编辑待办",
+            Content = new ScrollViewer
+            {
+                Content = panel,
+                MaxHeight = 430,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            },
+            PrimaryButtonText = "保存",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = Root.XamlRoot
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        var newText = (titleBox.Text ?? string.Empty).Trim();
+        if (newText.Length == 0)
+        {
+            ShowToast("内容不能为空", "这条待办没有改动。");
+            return;
+        }
+
+        var tags = (tagsBox.Text ?? string.Empty)
+            .Split(new[] { ' ', '#', ',', '，', ';', '；', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .Distinct()
+            .ToList();
+
+        DateTime? dueAt = null;
+        var hasTime = false;
+        if (dueSwitch.IsOn)
+        {
+            var day = datePicker.Date?.Date ?? DateTime.Today;
+            if (allDayCheck.IsChecked == true)
+            {
+                dueAt = day.AddHours(23).AddMinutes(59);
+                hasTime = false;
+            }
+            else
+            {
+                var t = timePicker.Time;
+                if (t < TimeSpan.Zero) t = TimeSpan.Zero;
+                dueAt = day + t;
+                hasTime = true;
+            }
+        }
+
+        var newSteps = subRows
+            .Where(r => !string.IsNullOrWhiteSpace(r.Text.Text))
+            .Select(r => new SubTask { Text = r.Text.Text!.Trim(), Done = r.Done.IsChecked == true })
+            .ToList();
+
+        _todoStore.Update(item.Id, t =>
+        {
+            t.Text = newText;
+            t.Tags = tags;
+            t.DueAt = dueAt;
+            t.DueHasTime = hasTime;
+            t.SubTasks = newSteps;
+        });
+        RenderTodos();
+        if (dueAt.HasValue && hasTime && dueAt.Value <= DateTime.Now)
+        {
+            ShowToast("已保存", "截止时间已经过了，这条会显示为已逾期。");
+        }
     }
 
     private void OnClearDoneTodo(object sender, RoutedEventArgs e)
@@ -572,6 +950,362 @@ public sealed partial class MainWindow : Window
     }
 
     private void OnGoTodo(object sender, RoutedEventArgs e) => GoToPage(PageTodoIndex);
+
+    // ---------------- 首页工作台 ----------------
+
+    private Brush ResBrush(string key, Color fallback)
+    {
+        try
+        {
+            if (Application.Current.Resources.TryGetValue(key, out var value) && value is Brush brush) return brush;
+        }
+        catch { /* ignore */ }
+        return new SolidColorBrush(fallback);
+    }
+
+    private Brush AccentRes => ResBrush("AccentBrush", Color.FromArgb(255, 0x4A, 0x56, 0xD6));
+
+    private void RefreshHome()
+    {
+        if (HomeGreeting is null) return;
+        var hour = DateTime.Now.Hour;
+        HomeGreeting.Text = hour switch
+        {
+            >= 5 and < 9 => "早上好",
+            >= 9 and < 12 => "上午好",
+            >= 12 and < 14 => "中午好",
+            >= 14 and < 18 => "下午好",
+            >= 18 and < 23 => "晚上好",
+            _ => "夜深了"
+        };
+        UpdateHomeWords();
+        RefreshHomeTodo();
+        RefreshHomeHabits();
+        RefreshHomeFocus();
+    }
+
+    private void UpdateHomeWords(int? known = null)
+    {
+        if (HomeWordsValue is null) return;
+        var count = known ?? (NoteBox.Text ?? string.Empty).Count(c => !char.IsWhiteSpace(c));
+        var goal = Math.Max(0, _settings.DailyWordGoal);
+        HomeWordsValue.Text = count == 0 ? "0 字" : $"{count:N0} 字";
+        HomeWordsHint.Text = goal <= 0
+            ? "还没有设每日目标"
+            : count >= goal
+                ? "今日目标已达成"
+                : $"目标 {goal} 字 · 还差 {goal - count} 字";
+    }
+
+    private void RefreshHomeTodo()
+    {
+        if (HomeTodoPanel is null) return;
+        var items = _todoStore.Sorted.ToList();
+        var total = items.Count;
+        var done = items.Count(i => i.Done);
+        var remaining = total - done;
+
+        HomeTodoValue.Text = total == 0 ? "0 项" : $"{remaining} 项";
+        HomeTodoHint.Text = total == 0
+            ? "今天还没有待办"
+            : remaining == 0
+                ? "全部完成，干得漂亮"
+                : $"已完成 {done} 项 · 共 {total} 项";
+        HomeTodoChip.Text = $"{done} / {total}";
+
+        var ink = ResBrush("TextPrimaryBrush", Color.FromArgb(0xFF, 0x16, 0x18, 0x1D));
+        var faint = ResBrush("TextTertiaryBrush", Color.FromArgb(0x72, 0x16, 0x18, 0x1D));
+        var ji = ResBrush("JiBrush", Color.FromArgb(255, 0xC4, 0x2B, 0x1C));
+
+        HomeTodoPanel.Children.Clear();
+        const int limit = 5;
+        foreach (var item in items.Take(limit))
+        {
+            var row = new Grid
+            {
+                ColumnSpacing = 2,
+                MinHeight = 36,
+                Padding = new Thickness(6, 4, 6, 4)
+            };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var box = new CheckBox
+            {
+                MinWidth = 0,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, -3, 0, 0),
+                IsChecked = item.Done,
+                DataContext = item
+            };
+            box.Checked += OnHomeTodoChecked;
+            box.Unchecked += OnHomeTodoChecked;
+            row.Children.Add(box);
+
+            var metaParts = new List<string>();
+            if (item.HasDue) metaParts.Add(item.DueText);
+            if (item.HasTags) metaParts.Add(item.TagsText);
+            if (item.HasSubTasks) metaParts.Add(item.SubTaskText);
+
+            var textCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 0 };
+            textCol.Children.Add(new TextBlock
+            {
+                Text = item.Text,
+                FontFamily = new FontFamily("Segoe UI Variable Text"),
+                FontSize = 13,
+                Foreground = ink,
+                TextWrapping = TextWrapping.Wrap,
+                MaxLines = 2,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Opacity = item.Done ? 0.5 : 1
+            });
+            if (metaParts.Count > 0)
+            {
+                textCol.Children.Add(new TextBlock
+                {
+                    Text = string.Join(" · ", metaParts),
+                    FontFamily = new FontFamily("Segoe UI Variable Text"),
+                    FontSize = 10.5,
+                    Foreground = item.IsOverdue ? ji : faint,
+                    TextWrapping = TextWrapping.NoWrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Opacity = item.Done ? 0.5 : 1
+                });
+            }
+            Grid.SetColumn(textCol, 1);
+            row.Children.Add(textCol);
+            HomeTodoPanel.Children.Add(row);
+        }
+
+        HomeTodoEmpty.Visibility = total == 0 ? Visibility.Visible : Visibility.Collapsed;
+        HomeTodoMore.Visibility = total > limit ? Visibility.Visible : Visibility.Collapsed;
+        if (total > limit) HomeTodoMore.Content = $"还有 {total - limit} 项，去待办页看全部 ›";
+    }
+
+    private void RefreshHomeHabits()
+    {
+        if (HomeHabitPanel is null) return;
+        var active = _habits.Active;
+        var today = DateTime.Today;
+        var (done, total) = _habits.TodayProgress;
+
+        HomeHabitValue.Text = total == 0 ? "—" : $"{done}/{total}";
+        int best = 0;
+        foreach (var h in active) best = Math.Max(best, _habits.CurrentStreak(h, today));
+        HomeHabitHint.Text = total == 0
+            ? "还没有添加习惯"
+            : done >= total
+                ? $"今天全部完成 · 最长连续 {best} 天"
+                : $"最长连续 {best} 天";
+
+        HomeHabitPanel.Children.Clear();
+        HomeHabitScroll.Visibility = total == 0 ? Visibility.Collapsed : Visibility.Visible;
+        HomeHabitEmpty.Visibility = total == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (total == 0) return;
+
+        var accent = AccentRes;
+        var accentColor = accent is SolidColorBrush sb ? sb.Color : Color.FromArgb(255, 0x4A, 0x56, 0xD6);
+        var ink = ResBrush("TextPrimaryBrush", Color.FromArgb(0xFF, 0x16, 0x18, 0x1D));
+        var soft = ResBrush("TextSecondaryBrush", Color.FromArgb(0x9E, 0x16, 0x18, 0x1D));
+        var chip = ResBrush("ChipBrush", Color.FromArgb(0x1A, 0x16, 0x18, 0x1D));
+        var accentSoft = new SolidColorBrush(Color.FromArgb(0x26, accentColor.R, accentColor.G, accentColor.B));
+
+        foreach (var h in active)
+        {
+            bool on = HabitStore.IsCheckedOn(h, today);
+            var col = new StackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center };
+            col.Children.Add(new TextBlock
+            {
+                Text = h.Emoji,
+                FontSize = 18,
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            col.Children.Add(new TextBlock
+            {
+                Text = h.Name,
+                FontFamily = new FontFamily("Segoe UI Variable Text"),
+                FontSize = 10.5,
+                Foreground = ink,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                MaxWidth = 60,
+                TextWrapping = TextWrapping.NoWrap,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            col.Children.Add(new TextBlock
+            {
+                Text = on ? "✓ 已打卡" : $"连续 {_habits.CurrentStreak(h, today)} 天",
+                FontFamily = new FontFamily("Segoe UI Variable Text"),
+                FontSize = 9.5,
+                Foreground = on ? accent : soft,
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+
+            var button = new Button
+            {
+                Content = col,
+                Tag = h.Id,
+                Width = 68,
+                Padding = new Thickness(4, 7, 4, 8),
+                CornerRadius = new CornerRadius(10),
+                Background = on ? accentSoft : chip,
+                BorderBrush = on ? accent : new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(on ? 1.2 : 0),
+                HorizontalContentAlignment = HorizontalAlignment.Center
+            };
+            ToolTipService.SetToolTip(button, on ? $"再点一下取消 {h.Name} 今天的打卡" : $"点一下给 {h.Name} 打卡");
+            button.Click += OnHomeHabitClick;
+            HomeHabitPanel.Children.Add(button);
+        }
+    }
+
+    private void OnHomeHabitClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string id }) return;
+        var habit = _habits.Active.FirstOrDefault(h => h.Id == id);
+        if (habit == null) return;
+        var now = _habits.Toggle(id, DateTime.Today);
+        RefreshHome();
+        if (now) ShowToast("已打卡", $"{habit.Emoji} {habit.Name} · 连续 {_habits.CurrentStreak(habit, DateTime.Today)} 天");
+    }
+
+    private void RefreshHomeFocus()
+    {
+        if (HomeFocusValue is null) return;
+        var todayMin = _focusLog.TodayMinutes;
+        var weekMin = _focusLog.WeekMinutes;
+        var sessions = _focusLog.TotalSessions;
+        var defaultMin = Math.Clamp(_settings.FocusMinutes, 5, 180);
+        HomeFocusValue.Text = $"{todayMin} 分";
+        HomeFocusHint.Text = sessions == 0 ? "还没有专注记录" : $"本周 {weekMin} 分钟 · 累计 {sessions} 次";
+        HomeFocusText.Text = _focusRunning
+            ? $"专注中 · 还剩 {Math.Max(0, _focusRemaining) / 60:00}:{Math.Max(0, _focusRemaining) % 60:00}"
+            : todayMin > 0
+                ? $"今天已专注 {todayMin} 分钟 · 再点「开始」来 {defaultMin} 分钟"
+                : $"点「开始」来一段 {defaultMin} 分钟的专注";
+    }
+
+    private void OnHomeStartFocus(object sender, RoutedEventArgs e)
+    {
+        if (_focusRunning)
+        {
+            GoToPage(PageToolsIndex);
+            return;
+        }
+        StartFocus(_settings.FocusMinutes);
+        RefreshHomeFocus();
+    }
+
+    private void OnHomeTodoChecked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { DataContext: TodoItem item } box) return;
+        if (box.IsChecked == item.Done) return;
+        _todoStore.Toggle(item.Id);
+        RenderTodos();
+    }
+
+    private void OnHomeTodoKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter) return;
+        e.Handled = true;
+        AddHomeTodo();
+    }
+
+    private void OnHomeAddTodo(object sender, RoutedEventArgs e) => AddHomeTodo();
+
+    private void AddHomeTodo()
+    {
+        if (_todoStore.Add(HomeTodoInput.Text) == null) return;
+        HomeTodoInput.Text = string.Empty;
+        RenderTodos();
+    }
+
+    private void OnHomeGoTodo(object sender, RoutedEventArgs e) => GoToPage(PageTodoIndex);
+    private void OnHomeGoHabits(object sender, RoutedEventArgs e) => GoToPage(PageHabitsIndex);
+    private void OnHomeGoTools(object sender, RoutedEventArgs e) => GoToPage(PageToolsIndex);
+    private void OnHomeOpenCalendar(object sender, RoutedEventArgs e) => GoToPage(PageCalendarIndex);
+    private void OnHomeOpenStats(object sender, RoutedEventArgs e) => GoToPage(PageStatsIndex);
+    private void OnHomeOpenSync(object sender, RoutedEventArgs e) => GoToPage(PageSyncIndex);
+
+    // ---------------- 日历 / 习惯 / 同步 联动 ----------------
+
+    private void OnCalendarOpenDay(object? sender, DateTime date)
+    {
+        if (date.Date == _noteDay.Date)
+        {
+            GoToPage(PageNoteIndex);
+            return;
+        }
+
+        if (date.Date == DateTime.Today)
+        {
+            // 之前可能在首页编辑某个往日，切回今天前先落盘并重新载入今天的便签
+            FlushNote();
+            LoadNote();
+            GoToPage(PageNoteIndex);
+            return;
+        }
+
+        // 往日补记：切到首页编辑所选日期，保存时仍写回那一天
+        FlushNote();
+        _noteDay = date.Date;
+        _suppressTextChanged = true;
+        NoteBox.Text = _noteStore.Load(_noteDay);
+        _suppressTextChanged = false;
+        NoteCardTitle.Text = $"{_noteDay:M月d日} 便签";
+        UpdateWordCount();
+        StatusText.Text = $"正在编辑 {_noteDay:yyyy年M月d日} · 自动保存";
+        GoToPage(PageNoteIndex);
+    }
+
+    private void OnCalendarNoteEdited(object? sender, DateTime date)
+    {
+        if (_page == PageHistoryIndex) LoadHistory();
+    }
+
+    private void OnHabitsChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            RefreshHomeHabits();
+            if (_page == PageHabitsIndex) PageHabits.Show();
+            if (_page == PageStatsIndex) PageStats.Refresh();
+        });
+    }
+
+    private void OnFocusChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(RefreshHomeFocus);
+    }
+
+    private void OnSyncSynced(object? sender, SyncResult result)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!result.Ok) return;
+            if (result.Conflicts > 0)
+            {
+                ShowToast("同步遇到冲突", $"{result.Conflicts} 个文件两边都改过：本地版本已保留，远处版本存进了冲突文件夹。");
+            }
+        });
+    }
+
+    /// <summary>主窗口右上角的轻提示，几秒后自动收起。</summary>
+    private void ShowToast(string title, string detail)
+    {
+        if (ToastHost is null) return;
+        if (!DispatcherQueue.HasThreadAccess)
+        {
+            DispatcherQueue.TryEnqueue(() => ShowToast(title, detail));
+            return;
+        }
+        ToastTitleText.Text = title ?? string.Empty;
+        ToastBodyText.Text = detail ?? string.Empty;
+        ToastBodyText.Visibility = string.IsNullOrWhiteSpace(detail) ? Visibility.Collapsed : Visibility.Visible;
+        ToastHost.Visibility = Visibility.Visible;
+        ToastHost.Opacity = 1;
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
 
     // ---------------- 历史 ----------------
 
@@ -1525,7 +2259,8 @@ public sealed partial class MainWindow : Window
 
     private async void OnBreakdownTodo(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { DataContext: TodoItem item }) return;
+        if (sender is not Button { DataContext: TodoRowView row }) return;
+        var item = row.Item;
 
         TodoBreakCard.Visibility = Visibility.Visible;
         TodoBreakTask.Text = item.Text;
@@ -1607,6 +2342,11 @@ public sealed partial class MainWindow : Window
         ("外观", PageAppearanceIndex, "显示与外观"),
         ("主题", PageThemeIndex, "主题"),
         ("启动", PageStartupIndex, "启动与位置"),
+        ("同步", PageSyncIndex, "同步与迁移"),
+        ("日历", PageCalendarIndex, "日历"),
+        ("习惯", PageHabitsIndex, "习惯打卡"),
+        ("打卡", PageHabitsIndex, "习惯打卡"),
+        ("统计", PageStatsIndex, "统计"),
         ("关于", PageAboutIndex, "关于")
     };
 
@@ -1698,6 +2438,29 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
+            // 1.5) 给习惯打卡
+            if (Contains(raw, "打卡", "签到") && !Contains(raw, "打开"))
+            {
+                var query = raw.Replace("打卡", string.Empty).Replace("签到", string.Empty).Trim();
+                var habit = query.Length > 0
+                    ? _habits.Active.FirstOrDefault(h => h.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+                                                         || query.Contains(h.Name, StringComparison.OrdinalIgnoreCase))
+                    : null;
+                habit ??= _habits.Active.FirstOrDefault();
+                if (habit == null)
+                {
+                    ShowPaletteResult("还没有习惯，先到「习惯打卡」页加一个。");
+                    PaletteStatusText.Text = "习惯 · 还没有";
+                    return;
+                }
+                var nowChecked = _habits.Toggle(habit.Id, DateTime.Today);
+                ShowPaletteResult(nowChecked
+                    ? $"{habit.Emoji} {habit.Name} 已打卡，连续 {_habits.CurrentStreak(habit, DateTime.Today)} 天。"
+                    : $"已取消 {habit.Emoji} {habit.Name} 今天的打卡。");
+                PaletteStatusText.Text = "习惯 · " + (nowChecked ? "已打卡" : "已取消");
+                return;
+            }
+
             // 2) 打开某个页面
             if (Contains(raw, "打开", "切到", "跳到"))
             {
@@ -1743,6 +2506,16 @@ public sealed partial class MainWindow : Window
                 AppendToNote(noteText);
                 ShowPaletteResult("已写进今天的便签：" + noteText);
                 PaletteStatusText.Text = "便签 · 已保存";
+                return;
+            }
+
+            // 4.5) 立即同步
+            if (raw is "同步" or "立即同步" or "同步一下" || Contains(raw, "同步盘", "云同步"))
+            {
+                PaletteStatusText.Text = "正在同步…";
+                var result = await Task.Run(() => _sync.SyncNow(true));
+                ShowPaletteResult(result.Ok ? "同步完成：" + result.Message : "同步没成：" + result.Message);
+                PaletteStatusText.Text = "同步与迁移";
                 return;
             }
 
@@ -2145,8 +2918,11 @@ public sealed partial class MainWindow : Window
         {
             _focusRunning = false;
             _focusTimer.Stop();
+            var minutesDone = Math.Max(1, _focusTotalSeconds / 60);
+            try { _focusLog.Record(minutesDone); } catch (Exception ex) { Log.Error("focus record", ex); }
             PlayBeep();
-            UpdateFocusUi($"这 {_focusTotalSeconds / 60} 分钟走完了，起来动一下。");
+            UpdateFocusUi($"这 {minutesDone} 分钟走完了，起来动一下。");
+            ShowToast("专注完成", $"刚刚专注了 {minutesDone} 分钟，起身动一动吧。");
         }
         else
         {
@@ -2193,6 +2969,8 @@ public sealed partial class MainWindow : Window
                 ? Microsoft.UI.Text.FontWeights.SemiBold
                 : Microsoft.UI.Text.FontWeights.Normal;
         }
+
+        RefreshHomeFocus();
     }
 
     private void PlayBeep()
@@ -2236,6 +3014,9 @@ public sealed partial class MainWindow : Window
             LoadHistory();
             // 日期、农历、星座、黄历要立刻换到新的一天，不能等天气请求（断网时可能要拖很久）
             RefreshInfo();
+            if (_page == PageCalendarIndex) PageCalendar.Show();
+            if (_page == PageHabitsIndex) PageHabits.Show();
+            if (_page == PageStatsIndex) PageStats.Show();
 
             // 新的一天：清空对话记录，重新生成建议、计划与复盘
             _chatStore.Clear();
@@ -2291,6 +3072,7 @@ public sealed partial class MainWindow : Window
         TodayDateText.Text = $"{now:M月d日} {WeekText(now)}";
         TodayLunarText.Text = info.Almanac.Lunar.FullText;
         LunarText.Text = info.Almanac.Lunar.FullText;
+        HomeDateLine.Text = $"{now:M月d日} {WeekText(now)}";
 
         if (snapshot == null)
         {
@@ -2310,6 +3092,11 @@ public sealed partial class MainWindow : Window
             TodayWeatherIcon.Text = "⏳";
             TodayTempText.Text = "—°";
             TodayWeatherMeta.Text = "待联网";
+
+            HomeWeatherIcon.Text = "⏳";
+            HomeWeatherTemp.Text = "—°";
+            HomeWeatherMeta.Text = "待联网";
+            HomeWeatherSub.Text = "联网后会自动获取实时天气";
         }
         else
         {
@@ -2335,6 +3122,11 @@ public sealed partial class MainWindow : Window
             TodayWeatherIcon.Text = snapshot.Symbol;
             TodayTempText.Text = Deg(snapshot.Temperature);
             TodayWeatherMeta.Text = $"{snapshot.Condition} · {snapshot.City}";
+
+            HomeWeatherIcon.Text = snapshot.Symbol;
+            HomeWeatherTemp.Text = Deg(snapshot.Temperature);
+            HomeWeatherMeta.Text = $"{snapshot.Condition} · {snapshot.City}";
+            HomeWeatherSub.Text = $"体感 {Deg(snapshot.Apparent)} · {snapshot.WindText}";
         }
 
         TodayZodiacSymbol.Text = info.Horoscope.Symbol;
@@ -2359,6 +3151,7 @@ public sealed partial class MainWindow : Window
         TitleWeather.Visibility = _settings.ShowWeather ? Visibility.Visible : Visibility.Collapsed;
 
         RefreshTodayTodo();
+        RefreshHome();
     }
 
     private void RefreshWeatherStatus()
@@ -2778,6 +3571,7 @@ public sealed partial class MainWindow : Window
         _ = RefreshWeatherAsync(false);
         RefreshInfo();
         RefreshUpdateUi();
+        RefreshHome();
     }
 
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
@@ -2827,9 +3621,16 @@ public sealed partial class MainWindow : Window
         _paletteCts?.Cancel();
         _paletteHideCts?.Cancel();
         _updateClosed = true;
+        _toastTimer.Stop();
         _update.Changed -= OnUpdateChanged;
         _noteStore.NoteChanged -= OnExternalNoteChanged;
         _weatherService.Updated -= OnWeatherUpdated;
+        _habits.Changed -= OnHabitsChanged;
+        _focusLog.Changed -= OnFocusChanged;
+        _sync.Synced -= OnSyncSynced;
+        App.Current.Notification -= ShowToast;
+        PageCalendar.OpenDayRequested -= OnCalendarOpenDay;
+        PageCalendar.NoteEdited -= OnCalendarNoteEdited;
         AppWindow.Closing -= OnAppWindowClosing;
 
         // 窗口关闭后把系统背景（亚克力控制器）摘掉，别让它跟着窗口对象拖着 GPU 资源
@@ -2850,6 +3651,8 @@ public sealed partial class MainWindow : Window
         }
         if (_page == PageTodayIndex) _ = RefreshAgendaAsync(false);
         if (_page == PageToolsIndex) RefreshToolsPage();
+        if (_page == PageSyncIndex) PageSync.Show();
+        if (_page == PageNoteIndex) RefreshHome();
     }
 
     // ---------------- 按钮 ----------------

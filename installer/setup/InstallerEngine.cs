@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -379,32 +378,32 @@ namespace EasyNotebookSetup
 
         private static long _payloadBytes = -1;
 
-        /// <summary>载荷解压后的总字节数（含卸载器）。</summary>
+        private static long ReadPayloadBytes()
+        {
+            try
+            {
+                foreach (var a in Assembly.GetExecutingAssembly().GetCustomAttributes(typeof(AssemblyMetadataAttribute), false))
+                {
+                    var meta = (AssemblyMetadataAttribute)a;
+                    if (meta.Key == "PayloadBytes")
+                    {
+                        long value;
+                        if (long.TryParse(meta.Value, out value) && value > 0) return value;
+                    }
+                }
+            }
+            catch { }
+            return 0;
+        }
+
+        /// <summary>载荷解压后的总字节数（含卸载器）；数值由 build_setup.py 以程序集元数据注入。</summary>
         public static long PayloadSizeBytes
         {
             get
             {
                 if (_payloadBytes >= 0) return _payloadBytes;
-                long sum = 0;
-                try
-                {
-                    var asm = Assembly.GetExecutingAssembly();
-                    using (var s = asm.GetManifestResourceStream("payload.zip"))
-                    {
-                        if (s != null)
-                        {
-                            using (var zip = new ZipArchive(s, ZipArchiveMode.Read, false))
-                            {
-                                foreach (var e in zip.Entries)
-                                    if (!string.IsNullOrEmpty(e.Name)) sum += e.Length;
-                            }
-                        }
-                    }
-                    var unins = ReadResource(asm, "unins.exe");
-                    if (unins != null) sum += unins.Length;
-                }
-                catch { }
-                if (sum <= 0) sum = 190L * 1048576;
+                long sum = ReadPayloadBytes();
+                if (sum <= 0) sum = 140L * 1048576;
                 _payloadBytes = sum;
                 return sum;
             }
@@ -525,53 +524,17 @@ namespace EasyNotebookSetup
 
             var asm = Assembly.GetExecutingAssembly();
             byte[] uninsBytes = ReadResource(asm, UninsName);
-            long total;
+            long total = PayloadSizeBytes + (uninsBytes == null ? 0 : uninsBytes.Length);
             long done = 0;
             var payloadNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // 文件清单里就是这一版会装进去的全部文件（清单由 build_setup.py 从发布目录生成）
+            foreach (var listed in ReadFileList()) payloadNames.Add(listed);
             // 先记下上一版 unins.exe 里的文件清单，装完只清理清单里「这一版已经没有了」的文件，
             // 用户自己放进安装目录的东西不会被误删
             var previousFiles = ReadInstalledFileList(dir);
 
-            using (var payload = asm.GetManifestResourceStream("payload.zip"))
-            {
-                if (payload == null) throw new InvalidOperationException("安装包不完整：缺少安装载荷。");
-                using (var zip = new ZipArchive(payload, ZipArchiveMode.Read, false))
-                {
-                    var entries = zip.Entries.Where(e => !string.IsNullOrEmpty(e.Name)).ToList();
-                    total = entries.Sum(e => e.Length) + (uninsBytes == null ? 0 : uninsBytes.Length);
-                    byte[] buffer = new byte[256 * 1024];
-
-                    foreach (var entry in entries)
-                    {
-                        string rel = entry.FullName.Replace('/', Path.DirectorySeparatorChar);
-                        payloadNames.Add(rel);
-                        string target = Path.Combine(dir, rel);
-                        string parent = Path.GetDirectoryName(target);
-                        if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
-
-                        emit("extract", "正在写入 " + entry.Name, done, total);
-                        try
-                        {
-                            using (var input = entry.Open())
-                            using (var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None, buffer.Length))
-                            {
-                                int n;
-                                while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
-                                {
-                                    output.Write(buffer, 0, n);
-                                    done += n;
-                                    emit("extract", "正在写入 " + entry.Name, done, total);
-                                }
-                            }
-                            try { File.SetLastWriteTime(target, entry.LastWriteTime.DateTime); } catch { }
-                        }
-                        catch (Exception ex)
-                        {
-                            throw new InvalidOperationException("写入 " + entry.Name + " 失败：" + ex.Message + "（目标文件可能被占用，或磁盘空间不足）");
-                        }
-                    }
-                }
-            }
+            if (!ExtractPayloadTarXz(asm, dir, emit, total, out done))
+                throw new InvalidOperationException("安装文件解压失败：目标目录可能被占用、磁盘空间不足，或系统缺少 tar.exe。");
 
             if (uninsBytes != null)
             {
@@ -623,6 +586,99 @@ namespace EasyNotebookSetup
             }
 
             emit("done", "安装完成", total, total);
+        }
+
+        /// <summary>
+        /// 把内嵌的 tar.xz 载荷写到临时文件，再交给 Windows 自带的 tar.exe 解压到安装目录。
+        /// xz 的压缩率比传统 zip（deflate）高约三成；安装过程按耗时估算进度并在结束时校验关键文件。
+        /// </summary>
+        private static bool ExtractPayloadTarXz(Assembly asm, string dir, Action<string, string, long, long> emit, long total, out long done)
+        {
+            done = 0;
+            long payloadTotal = Math.Max(1, PayloadSizeBytes);
+            string payloadTemp = Path.Combine(Path.GetTempPath(), "EasyNotebook-payload-" + Guid.NewGuid().ToString("N") + ".tar.xz");
+            try
+            {
+                using (var payload = asm.GetManifestResourceStream("payload.tar.xz"))
+                {
+                    if (payload == null) { Log("extract: missing payload.tar.xz"); return false; }
+                    using (var fs = new FileStream(payloadTemp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
+                    {
+                        payload.CopyTo(fs, 1 << 20);
+                    }
+                }
+
+                string tarExe = Path.Combine(Environment.SystemDirectory, "tar.exe");
+                if (!File.Exists(tarExe))
+                {
+                    Log("extract: tar.exe not found at " + tarExe);
+                    return false;
+                }
+
+                emit("extract", "正在解压安装文件…", 0, total);
+                var psi = new ProcessStartInfo
+                {
+                    FileName = tarExe,
+                    Arguments = "-xf \"" + payloadTemp + "\" -C \"" + dir + "\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardError = true,
+                    RedirectStandardOutput = true,
+                };
+                string errText = "";
+                using (var proc = new Process { StartInfo = psi })
+                {
+                    proc.ErrorDataReceived += (s, e) => { if (e.Data != null) errText += e.Data + "\n"; };
+                    proc.OutputDataReceived += (s, e) => { };
+                    if (!proc.Start()) return false;
+                    proc.BeginErrorReadLine();
+                    proc.BeginOutputReadLine();
+                    var sw = Stopwatch.StartNew();
+                    while (!proc.WaitForExit(120))
+                    {
+                        // tar 本身不报告进度：按已用时间估算，最多走到 92%，剩下的留给收尾
+                        double ratio = Math.Min(0.92, sw.Elapsed.TotalSeconds / 10.0);
+                        long estimate = (long)(payloadTotal * ratio);
+                        if (estimate > done)
+                        {
+                            done = estimate;
+                            emit("extract", "正在解压安装文件…", done, total);
+                        }
+                        if (sw.Elapsed.TotalSeconds > 300)
+                        {
+                            try { proc.Kill(); } catch { }
+                            Log("extract: tar timed out");
+                            return false;
+                        }
+                    }
+                    proc.WaitForExit();
+                    if (proc.ExitCode != 0)
+                    {
+                        Log("extract: tar exit " + proc.ExitCode + " " + errText.Trim());
+                        return false;
+                    }
+                }
+
+                string probe = Path.Combine(dir, ExeName);
+                if (!File.Exists(probe))
+                {
+                    Log("extract: contents incomplete, " + ExeName + " missing");
+                    return false;
+                }
+
+                done = payloadTotal;
+                emit("extract", "正在完成安装…", done, total);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log("extract failed: " + ex);
+                return false;
+            }
+            finally
+            {
+                try { if (File.Exists(payloadTemp)) File.Delete(payloadTemp); } catch { }
+            }
         }
 
         private static void ProbeWritable(string dir)

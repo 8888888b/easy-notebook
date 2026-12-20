@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="EasyNotebook.Views.HabitsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid Margin="0,2,0,10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Style="{StaticResource PageTitle}" Text="习惯" />
+                <TextBlock
+                    Style="{StaticResource PageSubtitle}"
+                    Text="想坚持的小事都放这里：每天点一下就算打卡，连续天数、近一周与近 30 天的完成率会自动算好。" />
+            </StackPanel>
+            <Button
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Background="{ThemeResource AccentBrush}"
+                BorderThickness="0"
+                Click="OnNewHabit"
+                Content="＋ 新建习惯"
+                Foreground="White"
+                Style="{StaticResource SettingButton}" />
+        </Grid>
+
+        <!-- 概览 -->
+        <Border
+            Grid.Row="1"
+            Margin="0,16,0,0"
+            Padding="20,16"
+            Style="{StaticResource SettingsCard}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Spacing="2">
+                    <TextBlock
+                        x:Name="HabitTodayText"
+                        FontFamily="{StaticResource DisplayFont}"
+                        FontSize="24"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource TextPrimaryBrush}"
+                        Text="—" />
+                    <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="今日完成" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Spacing="2">
+                    <TextBlock
+                        x:Name="HabitBestText"
+                        FontFamily="{StaticResource DisplayFont}"
+                        FontSize="24"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource TextPrimaryBrush}"
+                        Text="—" />
+                    <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="最长进行中的连续天数" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Spacing="2">
+                    <TextBlock
+                        x:Name="HabitRateText"
+                        FontFamily="{StaticResource DisplayFont}"
+                        FontSize="24"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource TextPrimaryBrush}"
+                        Text="—" />
+                    <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="近 30 天打卡率" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="3" Spacing="2">
+                    <TextBlock
+                        x:Name="HabitTotalText"
+                        FontFamily="{StaticResource DisplayFont}"
+                        FontSize="24"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource TextPrimaryBrush}"
+                        Text="—" />
+                    <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="累计打卡次数" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 习惯列表 -->
+        <ScrollViewer
+            Grid.Row="2"
+            Margin="0,14,0,0"
+            VerticalScrollBarVisibility="Auto"
+            VerticalScrollMode="Auto">
+            <StackPanel x:Name="HabitListPanel" Spacing="10" Padding="0,0,2,8">
+                <Border
+                    x:Name="HabitEmptyCard"
+                    Padding="24,30"
+                    Visibility="Collapsed"
+                    Style="{StaticResource SettingsCard}">
+                    <StackPanel HorizontalAlignment="Center" Spacing="8">
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            FontSize="30"
+                            Text="🌱" />
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            Style="{StaticResource SettingTitle}"
+                            Text="还没有习惯" />
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            TextAlignment="Center"
+                            Style="{StaticResource SettingDesc}"
+                            Text="从一个很小的开始：喝够水、读 10 页书、拉伸 5 分钟。" />
+                        <Button
+                            Margin="0,6,0,0"
+                            HorizontalAlignment="Center"
+                            Background="{ThemeResource AccentBrush}"
+                            BorderThickness="0"
+                            Click="OnNewHabit"
+                            Content="新建第一个习惯"
+                            Foreground="White"
+                            Style="{StaticResource SettingButton}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

@@ -69,6 +69,21 @@ public sealed class TrayIcon : IDisposable
         NativeMethods.Shell_NotifyIcon(NativeMethods.NIM_MODIFY, ref data);
     }
 
+    /// <summary>系统气泡通知：主窗口没开时也能把到期提醒 / 同步结果告诉用户。</summary>
+    public void ShowBalloon(string title, string text)
+    {
+        if (!_added) return;
+        try
+        {
+            var data = CreateData(NativeMethods.NIF_INFO);
+            data.szInfoTitle = (title ?? string.Empty).Length > 60 ? title![..60] : (title ?? string.Empty);
+            data.szInfo = (text ?? string.Empty).Length > 240 ? text![..240] : (text ?? string.Empty);
+            data.dwInfoFlags = NativeMethods.NIIF_INFO | NativeMethods.NIIF_RESPECT_QUIET_TIME;
+            NativeMethods.Shell_NotifyIcon(NativeMethods.NIM_MODIFY, ref data);
+        }
+        catch { /* 气泡失败不影响功能 */ }
+    }
+
     private NativeMethods.NOTIFYICONDATAW CreateData(int flags) => new()
     {
         cbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.NOTIFYICONDATAW>(),
