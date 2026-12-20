@@ -32,6 +32,14 @@ public sealed class WeatherSnapshot
     public double Pm25 { get; set; }
     public int Aqi { get; set; }
 
+    /// <summary>当地日出 / 日落时刻（HH:mm），旧缓存里没有时为空。</summary>
+    public string Sunrise { get; set; } = string.Empty;
+    public string Sunset { get; set; } = string.Empty;
+    /// <summary>今日最大降水概率（%）；-1 表示未知。</summary>
+    public int PrecipProb { get; set; } = -1;
+    /// <summary>今日最大紫外线指数；-1 表示未知。</summary>
+    public double UvMax { get; set; } = -1;
+
     public DateTime UpdatedAt { get; set; }
     /// <summary>是否为本次成功联网取得；false 表示读的是本地缓存。</summary>
     public bool Online { get; set; }
@@ -48,6 +56,11 @@ public sealed class WeatherSnapshot
     public string SourceText => Online
         ? $"更新于 {UpdatedAt:HH:mm}"
         : $"离线缓存 · {UpdatedAt:HH:mm}";
+
+    /// <summary>紫外线等级（0~11+ 五档），未知时为空。</summary>
+    public string UvLevel => UvMax < 0
+        ? string.Empty
+        : UvMax < 3 ? "低" : UvMax < 6 ? "中等" : UvMax < 8 ? "高" : UvMax < 11 ? "很高" : "极高";
 }
 
 /// <summary>
@@ -344,7 +357,8 @@ public sealed class WeatherService : IDisposable
         var lon = location.Longitude.ToString("0.####", CultureInfo.InvariantCulture);
         var url = $"{WeatherUrl}?latitude={lat}&longitude={lon}" +
                   "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m" +
-                  "&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1";
+                  "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,uv_index_max" +
+                  "&timezone=auto&forecast_days=1";
 
         using var doc = await GetJsonAsync(url).ConfigureAwait(false);
         if (doc == null) return null;
@@ -359,11 +373,29 @@ public sealed class WeatherService : IDisposable
 
         int high = (int)Math.Round(temp);
         int low = (int)Math.Round(temp);
-        if (doc.RootElement.TryGetProperty("daily", out var daily) &&
-            daily.TryGetProperty("temperature_2m_max", out var maxArr) && maxArr.GetArrayLength() > 0)
+        string sunrise = string.Empty, sunset = string.Empty;
+        int precip = -1;
+        double uvMax = -1;
+        if (doc.RootElement.TryGetProperty("daily", out var daily) && daily.ValueKind == JsonValueKind.Object)
         {
-            high = (int)Math.Round(maxArr[0].GetDouble());
-            low = (int)Math.Round(daily.GetProperty("temperature_2m_min")[0].GetDouble());
+            if (daily.TryGetProperty("temperature_2m_max", out var maxArr) && maxArr.ValueKind == JsonValueKind.Array && maxArr.GetArrayLength() > 0)
+            {
+                high = (int)Math.Round(maxArr[0].GetDouble());
+                if (daily.TryGetProperty("temperature_2m_min", out var minArr) && minArr.GetArrayLength() > 0)
+                    low = (int)Math.Round(minArr[0].GetDouble());
+            }
+            sunrise = DailyClock(daily, "sunrise");
+            sunset = DailyClock(daily, "sunset");
+            if (daily.TryGetProperty("precipitation_probability_max", out var pp) && pp.ValueKind == JsonValueKind.Array
+                && pp.GetArrayLength() > 0 && pp[0].ValueKind == JsonValueKind.Number)
+            {
+                precip = (int)Math.Round(pp[0].GetDouble());
+            }
+            if (daily.TryGetProperty("uv_index_max", out var uvNode) && uvNode.ValueKind == JsonValueKind.Array
+                && uvNode.GetArrayLength() > 0 && uvNode[0].ValueKind == JsonValueKind.Number)
+            {
+                uvMax = uvNode[0].GetDouble();
+            }
         }
 
         var (condition, symbol) = DescribeWeather(code);
@@ -384,9 +416,23 @@ public sealed class WeatherService : IDisposable
             WindDirection = WindText(windDeg),
             WindSpeed = windSpeed,
             WindLevel = BeaufortLevel(windSpeed),
+            Sunrise = sunrise,
+            Sunset = sunset,
+            PrecipProb = precip,
+            UvMax = uvMax,
             UpdatedAt = DateTime.Now,
             Online = true
         };
+    }
+
+    /// <summary>Open-Meteo 的 daily 时间形如 2026-12-20T07:12，界面只保留 HH:mm。</summary>
+    private static string DailyClock(JsonElement daily, string name)
+    {
+        if (!daily.TryGetProperty(name, out var arr) || arr.ValueKind != JsonValueKind.Array || arr.GetArrayLength() == 0) return string.Empty;
+        if (arr[0].ValueKind != JsonValueKind.String) return string.Empty;
+        var raw = arr[0].GetString() ?? string.Empty;
+        var t = raw.IndexOf('T');
+        return t >= 0 && raw.Length >= t + 6 ? raw.Substring(t + 1, 5) : raw;
     }
 
     /// <summary>四舍五入到整数并消除 -0.0（否则界面上会出现「-0°」）。</summary>

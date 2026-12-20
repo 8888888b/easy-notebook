@@ -93,10 +93,12 @@ public sealed class BackupEntry
 public sealed class BackupService
 {
     private const int KeepCount = 10;
+    private const int KeepAutoCount = 7;
 
     private static readonly string[] Included =
     {
-        "notes", "todos", "settings.json", "ai-brief.json", "ai-chat.json", "weather-cache.json"
+        "notes", "todos", "settings.json", "habits.json", "focus.json", "templates.json",
+        "ai-brief.json", "ai-chat.json", "weather-cache.json"
     };
 
     public string Folder { get; }
@@ -127,11 +129,16 @@ public sealed class BackupService
         }
     }
 
-    /// <summary>立即备份，返回生成的文件路径。</summary>
-    public string Create(string rootFolder)
+    /// <summary>手动立即备份一份，保留最近 10 份手动备份。</summary>
+    public string Create(string rootFolder) => CreateCore(rootFolder, "easy-notebook-", KeepCount);
+
+    /// <summary>每日自动备份一份（auto- 前缀），单独保留最近 7 份，不挤掉手动备份。</summary>
+    public string CreateAuto(string rootFolder) => CreateCore(rootFolder, "auto-", KeepAutoCount);
+
+    private string CreateCore(string rootFolder, string prefix, int keep)
     {
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-        var target = Path.Combine(Folder, $"easy-notebook-{stamp}.zip");
+        var target = Path.Combine(Folder, $"{prefix}{stamp}.zip");
 
         using (var zip = ZipFile.Open(target, ZipArchiveMode.Create))
         {
@@ -153,7 +160,7 @@ public sealed class BackupService
             }
         }
 
-        Prune();
+        Prune(prefix, keep);
         return target;
     }
 
@@ -185,14 +192,14 @@ public sealed class BackupService
         }
     }
 
-    private void Prune()
+    private void Prune(string prefix, int keep)
     {
         try
         {
-            var files = Directory.EnumerateFiles(Folder, "*.zip")
+            var files = Directory.EnumerateFiles(Folder, prefix + "*.zip")
                 .Select(p => new FileInfo(p))
                 .OrderByDescending(f => f.LastWriteTime)
-                .Skip(KeepCount);
+                .Skip(keep);
 
             foreach (var file in files)
             {

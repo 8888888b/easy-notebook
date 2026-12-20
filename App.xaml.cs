@@ -24,6 +24,7 @@ public partial class App : Application
     public FocusStore FocusLog { get; private set; } = null!;
     public StatsService Stats { get; private set; } = null!;
     public SyncService Sync { get; private set; } = null!;
+    public TemplateStore Templates { get; private set; } = null!;
     public WidgetWindow Widget { get; private set; } = null!;
     public MainWindow? Main { get; private set; }
     public TaskbarBandWindow? Band { get; private set; }
@@ -136,6 +137,7 @@ public partial class App : Application
             CreateBand();
 
             // 同步服务：便签 / 待办 / 习惯任一处落盘后，防抖 1.8 秒镜像到用户选择的同步文件夹
+            Templates = new TemplateStore(SettingsService.Folder);
             Sync = new SyncService(SettingsService.Folder, NoteStore, TodoStore, Habits, SettingsService,
                 action => Widget.DispatcherQueue.TryEnqueue(() => action()));
             NoteStore.NoteChanged += (_, e) =>
@@ -170,10 +172,13 @@ public partial class App : Application
             if (SettingsService.IsFirstRun)
             {
                 ShowMain();
+                try { SettingsService.UpdateQuiet(s => s.FirstRunDone = true); }
+                catch (Exception ex) { Log.Error("mark first run", ex); }
             }
 
             _ = Weather.RefreshAsync();
             _ = RunUpdateCheckAsync();
+            _ = RunAutoBackupAsync();
         }
         catch (Exception ex)
         {
@@ -182,7 +187,8 @@ public partial class App : Application
         }
     }
 
-    /// <summary>启动几秒后在后台检查更新；有新版本会自动下载，但安装留给用户确认。</summary>
+    /// <summary>启动几秒后在后台检查更新；有新版本会自动下载，但安装留给用户确认。
+    /// 是否真的发请求由 UpdateService 决定（每天一次、失败退避、ETag 缓存、并发去重）。</summary>
     private async Task RunUpdateCheckAsync()
     {
         try
@@ -194,6 +200,27 @@ public partial class App : Application
         catch (Exception ex)
         {
             Log.Error("auto update", ex);
+        }
+    }
+
+    /// <summary>每天第一次启动时自动备份一份数据到 backup 目录（保留最近 7 份自动备份）。</summary>
+    private async Task RunAutoBackupAsync()
+    {
+        try
+        {
+            await Task.Delay(8000).ConfigureAwait(true);
+            if (!SettingsService.Current.AutoBackup) return;
+            var today = DateTime.Today.ToString("yyyy-MM-dd");
+            if (string.Equals(SettingsService.Current.LastAutoBackup, today, StringComparison.Ordinal)) return;
+
+            var backup = new BackupService(SettingsService.Folder);
+            var path = backup.CreateAuto(SettingsService.Folder);
+            SettingsService.UpdateQuiet(s => s.LastAutoBackup = today);
+            Log.Trace("auto backup ok " + path);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("auto backup", ex);
         }
     }
 

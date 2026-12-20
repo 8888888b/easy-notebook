@@ -11,7 +11,7 @@
     <RootNamespace>EasyNotebookSetup</RootNamespace>
     <ApplicationIcon>..\..\Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <SetupVersion Condition="'$(SetupVersion)' == ''">2.1.0</SetupVersion>
+    <SetupVersion Condition="'$(SetupVersion)' == ''">2.2.0</SetupVersion>
     <Version>$(SetupVersion)</Version>
     <FileVersion>$(SetupVersion).0</FileVersion>
     <AssemblyVersion>$(SetupVersion).0</AssemblyVersion>
@@ -39,6 +39,7 @@
 
   <ItemGroup>
     <AssemblyMetadata Include="PayloadBytes" Value="$(PayloadBytes)" />
+    <AssemblyMetadata Include="PayloadSha256" Value="$(PayloadSha256)" />
   </ItemGroup>
   <ItemGroup Condition="'$(PayloadTarXz)' != ''">
     <EmbeddedResource Include="$(PayloadTarXz)" LogicalName="payload.tar.xz" />

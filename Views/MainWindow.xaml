@@ -22,6 +22,10 @@
                 Key="J"
                 Invoked="OnPaletteAccelerator"
                 Modifiers="Control" />
+            <KeyboardAccelerator
+                Key="F"
+                Invoked="OnSearchAccelerator"
+                Modifiers="Control" />
         </Grid.KeyboardAccelerators>
 
         <Grid.RowDefinitions>
@@ -121,9 +125,11 @@
                     Padding="10,7"
                     FontFamily="{StaticResource UiFont}"
                     FontSize="13"
-                    PlaceholderText="搜索笔记…"
+                    PlaceholderText="搜索便签、待办或功能（Ctrl+F）"
                     KeyDown="OnSearchKeyDown"
-                    TextChanged="OnSearchTextChanged" />
+                    TextChanged="OnSearchTextChanged"
+                    GotFocus="OnSearchGotFocus"
+                    LostFocus="OnSearchLostFocus" />
 
                 <!-- 导航 -->
                 <ScrollViewer
@@ -409,7 +415,7 @@
                             FontFamily="{StaticResource UiFont}"
                             FontSize="11"
                             Foreground="{ThemeResource TextTertiaryBrush}"
-                            Text="v2.0.5 · 本地存储 · 开源" />
+                            Text="v2.2.0 · 本地存储 · 开源" />
                     </Button>
                 </StackPanel>
             </Grid>
@@ -739,7 +745,7 @@
                                                 Style="{StaticResource SettingButton}"
                                                 Content="模板">
                                                 <Button.Flyout>
-                                                    <MenuFlyout>
+                                                    <MenuFlyout x:Name="TemplateFlyout">
                                                         <MenuFlyoutItem Click="OnInsertMorningTemplate" Text="晨间三问" />
                                                         <MenuFlyoutItem Click="OnInsertEveningTemplate" Text="晚间复盘" />
                                                         <MenuFlyoutItem Click="OnInsertWeekTemplate" Text="本周计划" />
@@ -1313,6 +1319,13 @@
                                         </StackPanel>
                                     </StackPanel>
                                 </Grid>
+
+                                <TextBlock
+                                    x:Name="TodayExtraText"
+                                    Margin="0,-6,0,0"
+                                    Style="{StaticResource SettingDesc}"
+                                    TextWrapping="Wrap"
+                                    Visibility="Collapsed" />
 
                                 <Border Style="{StaticResource SettingDivider}" Margin="0" />
 
@@ -2738,6 +2751,47 @@
                                         Content="重置"
                                         Style="{StaticResource SettingButton}" />
                                 </Grid>
+
+                                <Border Style="{StaticResource SettingDivider}" />
+
+                                <Grid Padding="16,10,16,12" ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource SettingDesc}"
+                                        Margin="0"
+                                        Text="自定义时长" />
+                                    <NumberBox
+                                        x:Name="FocusCustomBox"
+                                        Grid.Column="1"
+                                        Width="108"
+                                        Margin="6,0,0,0"
+                                        VerticalAlignment="Center"
+                                        LargeChange="15"
+                                        Maximum="180"
+                                        Minimum="5"
+                                        SmallChange="5"
+                                        SpinButtonPlacementMode="Compact"
+                                        Value="25" />
+                                    <TextBlock
+                                        Grid.Column="2"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource SettingDesc}"
+                                        Margin="4,0,0,0"
+                                        Text="分钟（5–180），也能直接对 AI 说「开始 90 分钟专注」" />
+                                    <Button
+                                        Grid.Column="3"
+                                        Padding="12,4"
+                                        VerticalAlignment="Center"
+                                        Click="OnApplyCustomFocus"
+                                        Content="设为专注时长"
+                                        Style="{StaticResource SettingButton}" />
+                                </Grid>
                             </StackPanel>
                         </Border>
 
@@ -2838,6 +2892,50 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="自定义模板" />
+                                        <TextBlock
+                                            x:Name="TemplateHintText"
+                                            Style="{StaticResource SettingDesc}"
+                                            Text="存下今天的便签，在便签页「模板」菜单直接插入（最多 12 个）" />
+                                    </StackPanel>
+                                    <Button
+                                        x:Name="SaveTemplateButton"
+                                        Grid.Column="1"
+                                        Margin="8,0,0,0"
+                                        Padding="10,4"
+                                        VerticalAlignment="Center"
+                                        Click="OnSaveTemplateClick"
+                                        Content="把今天存为模板"
+                                        Style="{StaticResource SettingButton}" />
+                                    <ComboBox
+                                        x:Name="TemplateCombo"
+                                        Grid.Column="2"
+                                        MinWidth="124"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center"
+                                        DisplayMemberPath="Name"
+                                        Style="{StaticResource SettingCombo}" />
+                                    <Button
+                                        x:Name="DeleteTemplateButton"
+                                        Grid.Column="3"
+                                        Margin="8,0,0,0"
+                                        Padding="10,4"
+                                        VerticalAlignment="Center"
+                                        Click="OnDeleteTemplateClick"
+                                        Content="删除"
+                                        Style="{StaticResource SettingButton}" />
+                                </Grid>
+
+                                <Border Style="{StaticResource SettingDivider}" />
+
+                                <Grid Style="{StaticResource SettingRow}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Spacing="3" VerticalAlignment="Center">
                                         <TextBlock Style="{StaticResource SettingTitle}" Text="剪贴板" />
@@ -2917,6 +3015,27 @@
                                             Content="打开目录"
                                             Style="{StaticResource SettingButton}" />
                                     </StackPanel>
+                                </Grid>
+
+                                <Border Style="{StaticResource SettingDivider}" />
+
+                                <Grid Style="{StaticResource SettingRow}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource SettingTitle}" Text="每日自动备份" />
+                                        <TextBlock
+                                            x:Name="AutoBackupHintText"
+                                            Style="{StaticResource SettingDesc}"
+                                            Text="每天第一次打开时自动打包一份，保留最近 7 份自动备份" />
+                                    </StackPanel>
+                                    <ToggleSwitch
+                                        x:Name="AutoBackupSwitch"
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource SettingSwitch}" />
                                 </Grid>
 
                                 <Border Style="{StaticResource SettingDivider}" />
@@ -3688,18 +3807,19 @@
                     VerticalScrollMode="Auto">
                     <StackPanel Margin="0,2,0,24">
                         <TextBlock Style="{StaticResource PageTitle}" Text="关于" />
-                        <TextBlock x:Name="AboutSubtitle" Style="{StaticResource PageSubtitle}" Text="方寸便签 2.1.0 · WinUI 3 · MIT 许可" />
+                        <TextBlock x:Name="AboutSubtitle" Style="{StaticResource PageSubtitle}" Text="方寸便签 2.2.0 · WinUI 3 · MIT 许可" />
 
-                        <TextBlock Style="{StaticResource SectionHeader}" Text="2.1.0 新功能" />
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="2.2.0 新功能" />
 
                         <Border Style="{StaticResource SettingsCard}">
                             <StackPanel Padding="16,12" Spacing="7">
-                                <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="日历：月历热力铺开一个月的写作，点任意一天就能读或补记那天的便签。" />
-                                <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="习惯打卡：每天点一下，自动算连续天数、近 30 天完成率与最近 7 天。" />
-                                <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="统计看板：写作热力图、星期与月份分布，还能一键导出 Markdown 数据小结。" />
-                                <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="待办 2.0：支持 #标签、@明天 @15:00 截止时间、到点提醒、子步骤与逾期筛选。" />
-                                <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="同步与迁移：镜像到任意同步盘文件夹，支持导入 Markdown 文件夹与整体导出。" />
-                                <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="首页工作台：问候、天气、字数 / 待办 / 习惯 / 专注四个数字入口，待办与打卡直接在首页完成。" />
+                                <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="更新检查更克制：同一时间只发一个请求；失败与限流按 2h→24h 退避，ETag/304 不消耗接口配额，页面会写明上次与下次检查时间。" />
+                                <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="全站搜索：侧栏搜索框（Ctrl+F）一次搜便签全文、今日待办、习惯与功能页，回车打开第一条结果。" />
+                                <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="每日自动备份：每天第一次打开时自动打包一份（含便签、待办、习惯、专注、模板与设置），保留最近 7 份，可在工具页关闭。" />
+                                <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="习惯补卡：最近 7 天的圆点可直接点击补卡或取消，回顾时补上漏掉的那天。" />
+                                <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="天气更细：今日页新增日出日落、今日降水概率与紫外线等级，随天气一起刷新。" />
+                                <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="自定义模板与专注时长：把今天的便签存成模板随时插入；专注计时可自定义 5–180 分钟。" />
+                                <TextBlock Style="{StaticResource SettingDesc}" Margin="0" Text="安装程序：新增「高级选项」——开机自启、安装包 SHA-256 校验、清理旧版本缓存，完成页可查看安装日志。" />
                             </StackPanel>
                         </Border>
 
@@ -3718,6 +3838,11 @@
                                             x:Name="UpdateStatusText"
                                             Style="{StaticResource SettingDesc}"
                                             Text="启动后会自动检查新版本。" />
+                                        <TextBlock
+                                            x:Name="UpdateScheduleText"
+                                            Style="{StaticResource SettingDesc}"
+                                            Margin="0,3,0,0"
+                                            Text="" />
                                     </StackPanel>
                                     <Button
                                         x:Name="UpdateActionButton"
@@ -3738,7 +3863,7 @@
                                         <TextBlock Style="{StaticResource SettingTitle}" Text="自动检查更新" />
                                         <TextBlock
                                             Style="{StaticResource SettingDesc}"
-                                            Text="每天检查一次 GitHub 发布页；发现新版本会自动下载，安装前仍会征求你的同意。" />
+                                            Text="每天最多检查一次 GitHub 发布页；带 ETag 缓存，发布未变化时返回 304 不消耗接口配额。发现新版本会自动下载，安装前仍会征求你的同意。" />
                                     </StackPanel>
                                     <ToggleSwitch
                                         x:Name="AutoUpdateSwitch"
@@ -3897,6 +4022,39 @@
                 </Grid>
             </Grid>
         </Grid>
+
+        <!-- 全站搜索：输入时在搜索框下方列出便签、今日待办、习惯与功能页 -->
+        <Border
+            x:Name="SearchPopup"
+            Grid.RowSpan="2"
+            Width="394"
+            MaxHeight="468"
+            Margin="16,54,0,0"
+            Padding="8"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Top"
+            Canvas.ZIndex="145"
+            Background="{ThemeResource PaletteBgBrush}"
+            BorderBrush="{ThemeResource CardBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="12"
+            Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock
+                    x:Name="SearchPopupHint"
+                    Margin="8,4,8,6"
+                    FontFamily="{StaticResource UiFont}"
+                    FontSize="11"
+                    Foreground="{ThemeResource TextTertiaryBrush}"
+                    Text="按 Enter 打开第一条 · Esc 关闭" />
+                <ScrollViewer
+                    MaxHeight="404"
+                    VerticalScrollBarVisibility="Auto"
+                    VerticalScrollMode="Auto">
+                    <StackPanel x:Name="SearchResultsPanel" Spacing="1" />
+                </ScrollViewer>
+            </StackPanel>
+        </Border>
 
         <!-- 顶部轻提示：待办提醒、同步结果、导出完成等 -->
         <Border

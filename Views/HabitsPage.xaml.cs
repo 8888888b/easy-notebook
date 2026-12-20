@@ -169,7 +169,28 @@ public sealed partial class HabitsPage : UserControl
                 Foreground = inkFaint,
                 HorizontalAlignment = HorizontalAlignment.Center
             });
-            week.Children.Add(col);
+            if (i > 0 && d >= habit.CreatedAt.Date)
+            {
+                // 最近 7 天里已经过去的日子：点圆点可以补卡 / 取消补卡
+                var dayButton = new Button
+                {
+                    Padding = new Thickness(0),
+                    MinWidth = 0,
+                    MinHeight = 0,
+                    Background = new SolidColorBrush(Colors.Transparent),
+                    BorderThickness = new Thickness(0),
+                    UseSystemFocusVisuals = false,
+                    Content = col,
+                    Tag = $"{habit.Id}|{d:yyyy-MM-dd}"
+                };
+                ToolTipService.SetToolTip(dayButton, on ? $"取消 {d:M月d日} 的打卡" : $"补卡：{d:M月d日}");
+                dayButton.Click += OnToggleDay;
+                week.Children.Add(dayButton);
+            }
+            else
+            {
+                week.Children.Add(col);
+            }
         }
         Grid.SetColumn(week, 2);
         grid.Children.Add(week);
@@ -240,6 +261,27 @@ public sealed partial class HabitsPage : UserControl
         {
             int streak = _store.CurrentStreak(habit, DateTime.Today);
             Notified?.Invoke("已打卡", $"{habit.Emoji} {habit.Name} · 连续 {streak} 天");
+        }
+    }
+
+    private void OnToggleDay(object sender, RoutedEventArgs e)
+    {
+        if (_store == null || sender is not Button { Tag: string tag }) return;
+        var parts = tag.Split('|');
+        if (parts.Length != 2 || !DateTime.TryParseExact(parts[1], "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date)) return;
+        var habit = _store.Active.FirstOrDefault(h => h.Id == parts[0]);
+        if (habit == null) return;
+        if (date.Date >= DateTime.Today) return;
+        bool now = _store.Toggle(habit.Id, date);
+        Render();
+        if (now)
+        {
+            int streak = _store.CurrentStreak(habit, DateTime.Today);
+            Notified?.Invoke("已补卡", $"{habit.Emoji} {habit.Name} · {date:M月d日} · 连续 {streak} 天");
+        }
+        else
+        {
+            Notified?.Invoke("已取消补卡", $"{habit.Emoji} {habit.Name} · {date:M月d日}");
         }
     }
 

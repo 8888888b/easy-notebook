@@ -53,6 +53,8 @@ public sealed class UpdateService
 {
     private const string DefaultApiBase = "https://api.github.com";
     private static readonly TimeSpan AutoCheckInterval = TimeSpan.FromHours(24);
+    /// <summary>手动点击「检查更新」的最小间隔：连点不会重复打接口。</summary>
+    private static readonly TimeSpan ManualMinInterval = TimeSpan.FromSeconds(8);
 
     private static readonly HttpClient Http = CreateHttpClient();
     private static readonly Regex MdLink = new(@"\[([^\]]+)\]\([^)]+\)", RegexOptions.Compiled);
@@ -61,16 +63,20 @@ public sealed class UpdateService
     private readonly SettingsService _settings;
     private readonly SynchronizationContext? _ui;
     private readonly string _updatesDir;
+    private readonly string _cacheDir;
     private readonly string _appDir;
     private readonly string _installerLog = Path.Combine(Path.GetTempPath(), "EasyNotebookSetup.log");
+    private readonly SemaphoreSlim _checkGate = new(1, 1);
 
     public UpdateService(SettingsService settings)
     {
         _settings = settings;
         _ui = SynchronizationContext.Current;
         _appDir = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);
-        _updatesDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EasyNotebook", "Updates");
+        var local = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EasyNotebook");
+        _updatesDir = Path.Combine(local, "Updates");
+        _cacheDir = Path.Combine(local, "UpdateCache");
         IsInstalled = DetectInstalled(_appDir);
         SkippedVersion = settings.Current.SkippedUpdateVersion ?? string.Empty;
     }
@@ -167,16 +173,114 @@ public sealed class UpdateService
 
     // ------------------------------------------------------------------ 检查
 
-    /// <summary>是否到自动检查的时间了（启动后每天一次）。</summary>
+    private static DateTime? ParseLocal(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        return DateTime.TryParse(raw.Trim(), System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeLocal, out var value)
+            ? value
+            : null;
+    }
+
+    private static string FormatLocal(DateTime value)
+        => value.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>检查失败后的等待时间：2h → 4h → 8h → 16h → 24h，成功或到期限流后再清零。</summary>
+    private static TimeSpan FailBackoff(int failCount)
+    {
+        if (failCount <= 0) return TimeSpan.Zero;
+        var hours = Math.Min(24, 2 << Math.Min(4, failCount - 1));
+        return TimeSpan.FromHours(hours);
+    }
+
+    /// <summary>下次允许自动检查的时间；null 表示自动检查已关闭。已经到点时会返回 ≤ 当前时间。</summary>
+    public DateTime? NextAutoCheckAt
+    {
+        get
+        {
+            if (!_settings.Current.AutoCheckUpdate) return null;
+            var now = DateTime.Now;
+            DateTime next = DateTime.MinValue;
+            var lastOk = ParseLocal(_settings.Current.LastUpdateCheck);
+            var lastTry = ParseLocal(_settings.Current.LastUpdateAttempt);
+            var blocked = ParseLocal(_settings.Current.UpdateBlockedUntil);
+
+            // 时钟被往回调过（或时区变了）时忽略未来的时间戳，避免把自动检查锁死
+            if (lastOk.HasValue && lastOk.Value <= now.AddMinutes(5))
+                next = Max(next, lastOk.Value + AutoCheckInterval);
+            if (lastTry.HasValue && lastTry.Value <= now.AddMinutes(5))
+            {
+                if (blocked.HasValue)
+                {
+                    // 限流解除后不再叠加失败退避，只保证同一次启动不会重复触发
+                    next = Max(next, lastTry.Value + TimeSpan.FromSeconds(30));
+                }
+                else
+                {
+                    var wait = _settings.Current.UpdateFailCount > 0
+                        ? FailBackoff(_settings.Current.UpdateFailCount)
+                        : TimeSpan.FromSeconds(30);
+                    next = Max(next, lastTry.Value + wait);
+                }
+            }
+            if (blocked.HasValue) next = Max(next, blocked.Value);
+            return next == DateTime.MinValue ? now : next;
+        }
+    }
+
+    private static DateTime Max(DateTime a, DateTime b) => a >= b ? a : b;
+
+    /// <summary>是否到自动检查的时间了：24 小时一次；失败按退避重试；限流期内一律不查。</summary>
     public bool IsAutoCheckDue()
     {
-        if (!_settings.Current.AutoCheckUpdate) return false;
-        var raw = _settings.Current.LastUpdateCheck ?? string.Empty;
-        if (!DateTime.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.AssumeLocal, out var last)) return true;
-        // 时间被往回调过（或时区变化）时当作到点，别把自动检查锁死一整天
-        var elapsed = DateTime.Now - last;
-        return elapsed < TimeSpan.Zero || elapsed >= AutoCheckInterval;
+        var next = NextAutoCheckAt;
+        return next.HasValue && DateTime.Now >= next.Value;
+    }
+
+    /// <summary>接口限流截止时间（没有限流时 null）。</summary>
+    public DateTime? BlockedUntil
+    {
+        get
+        {
+            var until = ParseLocal(_settings.Current.UpdateBlockedUntil);
+            return until.HasValue && until.Value > DateTime.Now ? until : null;
+        }
+    }
+
+    public bool IsBlockedNow => BlockedUntil.HasValue;
+
+    /// <summary>给「关于」页看的一行计划说明：上次何时查过、下次何时自动查、是否在限流。</summary>
+    public string ScheduleText
+    {
+        get
+        {
+            var parts = new List<string>();
+            var lastOk = ParseLocal(_settings.Current.LastUpdateCheck);
+            var lastTry = ParseLocal(_settings.Current.LastUpdateAttempt);
+            if (lastOk.HasValue) parts.Add($"上次检查 {lastOk.Value:MM-dd HH:mm}");
+            else if (lastTry.HasValue) parts.Add($"上次尝试 {lastTry.Value:MM-dd HH:mm} 未成功");
+
+            var blocked = BlockedUntil;
+            if (!_settings.Current.AutoCheckUpdate)
+            {
+                parts.Add("自动检查已关闭");
+            }
+            else if (blocked.HasValue)
+            {
+                parts.Add($"GitHub 接口限流，{blocked.Value:HH:mm} 后再试");
+            }
+            else
+            {
+                var next = NextAutoCheckAt;
+                if (next.HasValue)
+                {
+                    parts.Add(next.Value <= DateTime.Now.AddMinutes(1)
+                        ? "下次自动检查：即将进行"
+                        : $"下次自动检查 {next.Value:MM-dd HH:mm}");
+                }
+            }
+            return string.Join(" · ", parts);
+        }
     }
 
     /// <summary>启动后的自动检查：到点才查，有更新时自动静默下载。</summary>
@@ -185,6 +289,7 @@ public sealed class UpdateService
         if (!IsAutoCheckDue()) return;
         var info = await CheckAsync(false, ct).ConfigureAwait(false);
         if (info == null || IsSkipped(info)) return;
+        if (Stage is UpdateStage.Ready or UpdateStage.Downloading or UpdateStage.Installing) return;
         try
         {
             await DownloadAsync(ct).ConfigureAwait(false);
@@ -200,8 +305,93 @@ public sealed class UpdateService
         }
     }
 
-    /// <summary>查询最新正式版本；没有新版本或出错时返回 null。</summary>
+    // ------------------------------------------------------------------ 缓存：ETag / 上次发布信息
+
+    private string CacheJsonPath => Path.Combine(_cacheDir, "latest.json");
+    private string CacheEtagPath => Path.Combine(_cacheDir, "latest.etag");
+
+    private string? ReadCachedEtag()
+    {
+        try { return File.Exists(CacheEtagPath) ? File.ReadAllText(CacheEtagPath).Trim() : null; }
+        catch { return null; }
+    }
+
+    private string? ReadCachedJson()
+    {
+        try { return File.Exists(CacheJsonPath) ? File.ReadAllText(CacheJsonPath) : null; }
+        catch { return null; }
+    }
+
+    private void WriteCache(string? json, string? etag)
+    {
+        try
+        {
+            if (json == null)
+            {
+                TryDelete(CacheJsonPath);
+                TryDelete(CacheEtagPath);
+                return;
+            }
+            Directory.CreateDirectory(_cacheDir);
+            File.WriteAllText(CacheJsonPath, json);
+            if (string.IsNullOrWhiteSpace(etag)) TryDelete(CacheEtagPath);
+            else File.WriteAllText(CacheEtagPath, etag!);
+        }
+        catch { /* 缓存写不进去不影响更新检查 */ }
+    }
+
+    /// <summary>
+    /// 记录一次检查尝试（成功也记、失败也记）。成功时重置退避，失败时累加退避次数；
+    /// 用 UpdateQuiet 只落盘不发设置变更广播，避免触发整轮界面刷新。
+    /// </summary>
+    private void RememberAttempt(bool success, DateTime? blockedUntil)
+    {
+        var now = DateTime.Now;
+        try
+        {
+            _settings.UpdateQuiet(s =>
+            {
+                s.LastUpdateAttempt = FormatLocal(now);
+                if (success)
+                {
+                    s.LastUpdateCheck = FormatLocal(now);
+                    s.UpdateFailCount = 0;
+                    s.UpdateBlockedUntil = string.Empty;
+                }
+                else
+                {
+                    s.UpdateFailCount = Math.Min(10, Math.Max(1, s.UpdateFailCount + 1));
+                    s.UpdateBlockedUntil = blockedUntil.HasValue ? FormatLocal(blockedUntil.Value) : string.Empty;
+                }
+            });
+        }
+        catch { /* ignore */ }
+    }
+
+    /// <summary>
+    /// 检查更新。同一时刻只发一个请求：并发调用会等前一次结束并复用结果；
+    /// 手动点击有 8 秒防抖；限流期内直接提示剩余时间，不再打接口。
+    /// </summary>
     public async Task<UpdateInfo?> CheckAsync(bool userInitiated, CancellationToken ct = default)
+    {
+        if (!await _checkGate.WaitAsync(0, ct).ConfigureAwait(false))
+        {
+            // 已有检查在跑：等它结束，直接返回它查到的结果
+            await _checkGate.WaitAsync(ct).ConfigureAwait(false);
+            _checkGate.Release();
+            return Latest;
+        }
+        try
+        {
+            return await CheckCoreAsync(userInitiated, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _checkGate.Release();
+        }
+    }
+
+    private async Task<UpdateInfo?> CheckCoreAsync(bool userInitiated, CancellationToken ct)
     {
         if (Stage is UpdateStage.Checking or UpdateStage.Downloading or UpdateStage.Installing)
         {
@@ -210,60 +400,90 @@ public sealed class UpdateService
 
         if (!userInitiated && !_settings.Current.AutoCheckUpdate) return null;
 
+        // 限流期内一律不再打接口（自动检查到点判定里也包含这段时间，这里再兜底一次）
+        var blocked = BlockedUntil;
+        if (blocked.HasValue)
+        {
+            if (userInitiated)
+            {
+                SetStage(UpdateStage.Failed, $"GitHub 接口限流中，{blocked.Value:HH:mm} 之后才能再次检查。");
+            }
+            return Latest;
+        }
+
+        var now = DateTime.Now;
+        if (userInitiated)
+        {
+            var lastTry = ParseLocal(_settings.Current.LastUpdateAttempt);
+            if (lastTry.HasValue && lastTry.Value <= now.AddMinutes(5)
+                && (now - lastTry.Value) < ManualMinInterval)
+            {
+                // 连续点击「检查更新」：复用刚才的结果，不重复请求
+                return Latest;
+            }
+        }
+
         SetStage(UpdateStage.Checking, "正在检查更新…");
         try
         {
+            var cachedEtag = ReadCachedEtag();
             using var request = new HttpRequestMessage(HttpMethod.Get, ApiBase + "/repos/" + AppInfo.RepoOwner + "/" + AppInfo.RepoName + "/releases/latest");
+            // 带上次的 ETag：发布页没变时 GitHub 返回 304，既省流量也不消耗接口配额
+            if (!string.IsNullOrWhiteSpace(cachedEtag))
+            {
+                request.Headers.TryAddWithoutValidation("If-None-Match", cachedEtag);
+            }
             using var response = await Http.SendAsync(request, ct).ConfigureAwait(false);
+
+            if (response.StatusCode == System.Net.HttpStatusCode.NotModified)
+            {
+                RememberAttempt(true, null);
+                var cachedJson = ReadCachedJson();
+                if (!string.IsNullOrWhiteSpace(cachedJson))
+                {
+                    return await ApplyReleaseAsync(cachedJson!, ct).ConfigureAwait(false);
+                }
+                SetStage(UpdateStage.UpToDate, $"已是最新版本（{AppInfo.DisplayVersion}）。");
+                return null;
+            }
 
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
             {
-                RememberChecked();
+                WriteCache(null, null);
+                RememberAttempt(true, null);
                 SetStage(UpdateStage.UpToDate, "还没有正式发布的版本。");
                 return null;
             }
 
             if (!response.IsSuccessStatusCode)
             {
-                var rate = response.Headers.TryGetValues("X-RateLimit-Remaining", out var values)
-                           && values.FirstOrDefault() == "0";
-                throw new InvalidOperationException(rate
-                    ? "GitHub 接口请求太频繁，请过一会儿再试。"
-                    : $"GitHub 返回 HTTP {(int)response.StatusCode}");
-            }
-
-            var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            var info = ParseRelease(json, IsInstalled);
-            RememberChecked();
-
-            if (info == null)
-            {
-                SetStage(UpdateStage.UpToDate, $"已是最新版本（{AppInfo.DisplayVersion}）。");
+                var rateLimited = response.StatusCode == (System.Net.HttpStatusCode)429
+                                  || (response.StatusCode == System.Net.HttpStatusCode.Forbidden
+                                      && (IsRateLimitExhausted(response) || response.Headers.RetryAfter != null));
+                DateTime? until = null;
+                if (rateLimited)
+                {
+                    until = ComputeBlockedUntil(response);
+                }
+                RememberAttempt(false, until);
+                Log.Trace($"update check http {(int)response.StatusCode} rateLimited={rateLimited} until={until:HH:mm}");
+                if (rateLimited)
+                {
+                    SetStage(UpdateStage.Failed, $"GitHub 接口限流，已暂停自动检查到 {until:HH:mm}（届时可手动重试）。");
+                }
+                else
+                {
+                    var wait = FailBackoff(_settings.Current.UpdateFailCount);
+                    SetStage(UpdateStage.Failed, $"GitHub 返回 HTTP {(int)response.StatusCode}，{WaitText(wait)}后再自动重试。");
+                }
                 return null;
             }
 
-            Latest = info;
-            SkippedVersion = _settings.Current.SkippedUpdateVersion ?? string.Empty;
-
-            // 之前下载过同一个版本就直接算就绪，不用重新下
-            var expected = ExpectedLocalPath(info);
-            if (File.Exists(expected) && (info.Size <= 0 || new FileInfo(expected).Length == info.Size))
-            {
-                ReadyPath = expected;
-                var ok = await VerifyDigestAsync(expected, info, ct).ConfigureAwait(false);
-                if (ok)
-                {
-                    Progress = 1;
-                    SetStage(UpdateStage.Ready, $"新版本 {info.Tag} 已下载好，点「立即更新」重启即可。");
-                    return info;
-                }
-                TryDelete(expected);
-            }
-
-            Progress = 0;
-            ReadyPath = string.Empty;
-            SetStage(UpdateStage.Available, $"发现新版本 {info.Tag}（当前 {AppInfo.DisplayVersion}）。");
-            return info;
+            var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var etag = response.Headers.ETag?.Tag;
+            WriteCache(json, etag);
+            RememberAttempt(true, null);
+            return await ApplyReleaseAsync(json, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -273,16 +493,83 @@ public sealed class UpdateService
         catch (Exception ex)
         {
             Log.Error("update check", ex);
-            SetStage(UpdateStage.Failed, "检查更新失败：" + Friendly(ex));
+            RememberAttempt(false, null);
+            var wait = FailBackoff(_settings.Current.UpdateFailCount);
+            SetStage(UpdateStage.Failed, "检查更新失败：" + Friendly(ex) + (wait > TimeSpan.Zero ? $"（{WaitText(wait)}后自动重试）" : string.Empty));
             return null;
         }
     }
 
-    private void RememberChecked()
+    private static bool IsRateLimitExhausted(HttpResponseMessage response)
+        => response.Headers.TryGetValues("X-RateLimit-Remaining", out var values)
+           && string.Equals(values.FirstOrDefault(), "0", StringComparison.Ordinal);
+
+    private static DateTime ComputeBlockedUntil(HttpResponseMessage response)
     {
-        var stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
-        if (_settings.Current.LastUpdateCheck == stamp) return;
-        try { _settings.UpdateQuiet(s => s.LastUpdateCheck = stamp); } catch { /* ignore */ }
+        var now = DateTime.Now;
+        DateTime? until = null;
+        if (response.Headers.TryGetValues("X-RateLimit-Reset", out var resetValues)
+            && long.TryParse(resetValues.FirstOrDefault(), out var epoch))
+        {
+            try { until = DateTimeOffset.FromUnixTimeSeconds(epoch).LocalDateTime; } catch { /* ignore */ }
+        }
+        var retryAfter = response.Headers.RetryAfter?.Delta;
+        if (!retryAfter.HasValue && response.Headers.RetryAfter?.Date is DateTimeOffset when)
+        {
+            retryAfter = when.LocalDateTime - now;
+        }
+        if (retryAfter.HasValue && retryAfter.Value > TimeSpan.Zero)
+        {
+            var retryUntil = now + retryAfter.Value;
+            if (!until.HasValue || retryUntil > until.Value) until = retryUntil;
+        }
+        // 至少等 5 分钟、最多 24 小时，避免时钟偏差把自己锁死或反复撞限流
+        var cap = now + TimeSpan.FromHours(24);
+        if (!until.HasValue || until.Value < now + TimeSpan.FromMinutes(5)) until = now + TimeSpan.FromMinutes(5);
+        if (until.Value > cap) until = cap;
+        return until.Value;
+    }
+
+    private static string WaitText(TimeSpan wait)
+    {
+        if (wait <= TimeSpan.Zero) return "稍后";
+        if (wait.TotalMinutes < 60) return $"{Math.Ceiling(wait.TotalMinutes):0} 分钟";
+        return $"{wait.TotalHours:0.#} 小时";
+    }
+
+    /// <summary>拿到发布 JSON 后：有新版本就准备下载状态；已下载过的直接进入 Ready。</summary>
+    private async Task<UpdateInfo?> ApplyReleaseAsync(string json, CancellationToken ct)
+    {
+        var info = ParseRelease(json, IsInstalled);
+
+        if (info == null)
+        {
+            SetStage(UpdateStage.UpToDate, $"已是最新版本（{AppInfo.DisplayVersion}）。");
+            return null;
+        }
+
+        Latest = info;
+        SkippedVersion = _settings.Current.SkippedUpdateVersion ?? string.Empty;
+
+        // 之前下载过同一个版本就直接算就绪，不用重新下
+        var expected = ExpectedLocalPath(info);
+        if (File.Exists(expected) && (info.Size <= 0 || new FileInfo(expected).Length == info.Size))
+        {
+            ReadyPath = expected;
+            var ok = await VerifyDigestAsync(expected, info, ct).ConfigureAwait(false);
+            if (ok)
+            {
+                Progress = 1;
+                SetStage(UpdateStage.Ready, $"新版本 {info.Tag} 已下载好，点「立即更新」重启即可。");
+                return info;
+            }
+            TryDelete(expected);
+        }
+
+        Progress = 0;
+        ReadyPath = string.Empty;
+        SetStage(UpdateStage.Available, $"发现新版本 {info.Tag}（当前 {AppInfo.DisplayVersion}）。");
+        return info;
     }
 
     /// <summary>把 GitHub 发布说明的 Markdown 粗处理成适合 TextBlock 的纯文本：去标题井号、列表转圆点、去链接与强调符号。</summary>

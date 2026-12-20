@@ -20,7 +20,7 @@
                 <TextBlock Style="{StaticResource PageTitle}" Text="习惯" />
                 <TextBlock
                     Style="{StaticResource PageSubtitle}"
-                    Text="想坚持的小事都放这里：每天点一下就算打卡，连续天数、近一周与近 30 天的完成率会自动算好。" />
+                    Text="每天点一下就算打卡，点最近 7 天的圆点可补卡；连续天数与近 30 天完成率自动算好。" />
             </StackPanel>
             <Button
                 Grid.Column="1"

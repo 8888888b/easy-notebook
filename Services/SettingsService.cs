@@ -108,6 +108,24 @@ public sealed class AppSettings
     public bool MainMaximized { get; set; } = false;
 
     public bool Collapsed { get; set; } = false;
+
+    /// <summary>首次运行引导是否已经走完。安装程序生成的初始设置里会写成 false，应用首次打开后置 true。</summary>
+    public bool FirstRunDone { get; set; } = false;
+
+    /// <summary>最近一次尝试检查更新的时间（yyyy-MM-dd HH:mm:ss，失败也记），用来做退避与防抖。</summary>
+    public string LastUpdateAttempt { get; set; } = string.Empty;
+
+    /// <summary>连续检查更新失败的次数（成功后清零）：2h → 4h → 8h → 16h → 24h 退避。</summary>
+    public int UpdateFailCount { get; set; } = 0;
+
+    /// <summary>GitHub 接口限流或失败退避的截止时间（yyyy-MM-dd HH:mm:ss），早于它不再自动检查。</summary>
+    public string UpdateBlockedUntil { get; set; } = string.Empty;
+
+    /// <summary>每天第一次打开时自动备份便签、待办、习惯、专注与设置。</summary>
+    public bool AutoBackup { get; set; } = true;
+
+    /// <summary>最近一次自动备份的日期（yyyy-MM-dd）。</summary>
+    public string LastAutoBackup { get; set; } = string.Empty;
 }
 
 public sealed class SettingsService
@@ -134,6 +152,7 @@ public sealed class SettingsService
         FilePath = Path.Combine(Folder, "settings.json");
         IsFirstRun = !File.Exists(FilePath);
         Current = Load();
+        IsFirstRun = IsFirstRun || !Current.FirstRunDone;
     }
 
     private AppSettings Load()
@@ -144,6 +163,12 @@ public sealed class SettingsService
             {
                 var json = File.ReadAllText(FilePath);
                 var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
+                // 旧版本没有 FirstRunDone 字段：老用户升级过来不算首次运行；
+                // 只有安装程序新建的设置才会显式写出 false
+                if (!HasJsonProperty(json, nameof(AppSettings.FirstRunDone)))
+                {
+                    loaded.FirstRunDone = true;
+                }
                 // 旧版本只有 AiModel 一个字段：预设模式升级上来时把上次填的模型接回 AiPresetModel
                 if (string.IsNullOrEmpty(loaded.AiPresetModel)
                     && !string.IsNullOrEmpty(loaded.AiModel)
@@ -161,6 +186,21 @@ public sealed class SettingsService
             Log.Error("settings load", ex);
         }
         return new AppSettings();
+    }
+
+    private static bool HasJsonProperty(string json, string name)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+            foreach (var property in doc.RootElement.EnumerateObject())
+            {
+                if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+        }
+        catch { /* ignore */ }
+        return false;
     }
 
     public void Save()

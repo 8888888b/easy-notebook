@@ -40,6 +40,17 @@ public sealed class TodoRowView
     public Brush MetaBrush { get; init; } = null!;
 }
 
+/// <summary>全站搜索面板里的一条结果。</summary>
+public sealed class SearchHit
+{
+    public string Kind { get; init; } = string.Empty;
+    public string Glyph { get; init; } = string.Empty;
+    public string Title { get; init; } = string.Empty;
+    public string Detail { get; init; } = string.Empty;
+    public DateTime? Date { get; init; }
+    public int PageIndex { get; init; } = -1;
+}
+
 /// <summary>常规主窗口：左侧分组导航 + Windows 11「设置」风格的卡片页。</summary>
 public sealed partial class MainWindow : Window
 {
@@ -79,6 +90,9 @@ public sealed partial class MainWindow : Window
     private readonly FocusStore _focusLog;
     private readonly StatsService _stats;
     private readonly SyncService _sync;
+    private readonly TemplateStore _templates;
+    private readonly List<SearchHit> _searchHits = new();
+    private string _searchQuery = string.Empty;
     private bool _updateClosed;
     private bool _updateInstalling;
     private readonly DispatcherTimer _toastTimer = new();
@@ -162,6 +176,7 @@ public sealed partial class MainWindow : Window
         _focusLog = App.Current.FocusLog;
         _stats = App.Current.Stats;
         _sync = App.Current.Sync;
+        _templates = App.Current.Templates;
 
         Title = "方寸便签";
         ExtendsContentIntoTitleBar = true;
@@ -235,6 +250,7 @@ public sealed partial class MainWindow : Window
         _focusLog.Changed += OnFocusChanged;
         _sync.Synced += OnSyncSynced;
         RefreshHome();
+        RebuildTemplateMenu();
 
         AboutSubtitle.Text = $"方寸便签 {AppInfo.VersionText} · WinUI 3 · MIT 许可";
         FooterVersionText.Text = $"{AppInfo.DisplayVersion} · 本地存储 · 开源";
@@ -245,7 +261,7 @@ public sealed partial class MainWindow : Window
         AppWindow.Closing += OnAppWindowClosing;
         Closed += OnClosed;
 
-        // 升级到 2.1.0 后第一次打开：一条轻提示介绍新页面（只出现一次）
+        // 升级到 2.2.0 后第一次打开：一条轻提示介绍新功能（只出现一次）
         if (!_settings.WhatsNewSeen)
         {
             try
@@ -257,7 +273,7 @@ public sealed partial class MainWindow : Window
                 _introTimer.Tick += (_, _) =>
                 {
                     _introTimer?.Stop();
-                    ShowToast("2.1.0 新功能", "日历热力、习惯打卡、统计看板、待办 2.0、同步与迁移，首页也重新做过了。");
+                    ShowToast("2.2.0 新功能", "全站搜索、每日自动备份、习惯补卡、日出日落与紫外线、自定义模板，更新检查也更克制了。");
                 };
                 _introTimer.Start();
             }
@@ -291,6 +307,7 @@ public sealed partial class MainWindow : Window
         BandSideCombo.SelectionChanged += OnBandSideChanged;
         ZodiacCombo.SelectionChanged += OnZodiacChanged;
         AutoUpdateSwitch.Toggled += (_, _) => SaveAutoUpdate();
+        AutoBackupSwitch.Toggled += (_, _) => SaveAutoBackup();
         AiSwitch.Toggled += OnAiToggled;
         AiProviderCombo.SelectionChanged += OnAiProviderChanged;
         AiPresetCombo.SelectionChanged += OnPresetChanged;
@@ -1364,18 +1381,298 @@ public sealed partial class MainWindow : Window
             : digest.Text;
     }
 
+    private static readonly (int Index, string Name, string Aliases)[] SearchPages =
+    {
+        (0, "便签", "笔记 写字 首页 工作台 note home"),
+        (1, "今日", "一览 黄历 星座 运势 today"),
+        (2, "待办", "todo 清单 任务 提醒"),
+        (3, "历史", "history 回顾 过去 旧笔记"),
+        (4, "AI 助手", "ai 建议 对话 复盘 计划 归置"),
+        (5, "工具", "tool 专注 番茄 目标 模板 剪贴板 导出 备份 恢复"),
+        (11, "日历", "calendar 热力 月历 补记"),
+        (12, "习惯打卡", "habit 打卡 连续 补卡"),
+        (13, "统计", "stats 数据 热力图 看板"),
+        (14, "同步与迁移", "sync 同步 迁移 导入 导出"),
+        (6, "天气与位置", "weather 天气 城市 气温 预报"),
+        (7, "显示与外观", "外观 显示 窗口 卡片 小条"),
+        (8, "主题", "theme 配色 毛玻璃 深色 浅色"),
+        (9, "启动与位置", "startup 开机 启动 自启"),
+        (10, "关于", "about 更新 版本 升级 检查更新 卸载 自动更新")
+    };
+
     private void OnSearchTextChanged(object sender, TextChangedEventArgs e)
     {
         _historyFilter = (NavSearchBox.Text ?? string.Empty).Trim();
         if (_page == PageHistoryIndex) ApplyHistoryFilter();
+        RebuildSearchHits(_historyFilter);
     }
 
     private void OnSearchKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (e.Key == VirtualKey.Escape)
+        {
+            e.Handled = true;
+            CancelSearch();
+            return;
+        }
         if (e.Key != VirtualKey.Enter) return;
         e.Handled = true;
+        if (_searchHits.Count > 0 && SearchPopup.Visibility == Visibility.Visible)
+        {
+            ExecuteSearchHit(_searchHits[0]);
+            return;
+        }
         GoToPage(PageHistoryIndex);
         ApplyHistoryFilter();
+    }
+
+    private void OnSearchAccelerator(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        NavSearchBox.Focus(FocusState.Programmatic);
+        NavSearchBox.SelectAll();
+    }
+
+    private void OnSearchGotFocus(object sender, RoutedEventArgs e)
+    {
+        var q = (NavSearchBox.Text ?? string.Empty).Trim();
+        if (q.Length > 0) RebuildSearchHits(q);
+    }
+
+    private async void OnSearchLostFocus(object sender, RoutedEventArgs e)
+    {
+        await Task.Delay(180);
+        if (NavSearchBox.FocusState == FocusState.Unfocused && SearchPopup.Visibility == Visibility.Visible)
+        {
+            HideSearchPopup();
+        }
+    }
+
+    private void HideSearchPopup()
+    {
+        _searchHits.Clear();
+        if (SearchPopup is not null) SearchPopup.Visibility = Visibility.Collapsed;
+    }
+
+    private void CancelSearch()
+    {
+        HideSearchPopup();
+        NavSearchBox.Text = string.Empty;
+        _historyFilter = string.Empty;
+        if (_page == PageHistoryIndex) ApplyHistoryFilter();
+    }
+
+    private static string SnippetFor(string text, string query)
+    {
+        var flat = Regex.Replace(text ?? string.Empty, "\\s+", " ").Trim();
+        if (flat.Length == 0) return string.Empty;
+        var idx = flat.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return flat.Length <= 36 ? flat : flat[..36] + "…";
+        int start = Math.Max(0, idx - 12);
+        int len = Math.Min(flat.Length - start, query.Length + 30);
+        var piece = flat.Substring(start, len);
+        return (start > 0 ? "…" : string.Empty) + piece + (start + len < flat.Length ? "…" : string.Empty);
+    }
+
+    private void RebuildSearchHits(string raw)
+    {
+        if (SearchResultsPanel is null) return;
+        var q = (raw ?? string.Empty).Trim();
+        _searchQuery = q;
+        _searchHits.Clear();
+        if (q.Length == 0)
+        {
+            SearchPopup.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        int noteLimit = 6;
+        foreach (var n in _history.OrderByDescending(n => n.Date))
+        {
+            var hay = n.Text + " " + n.Date.ToString("yyyy-MM-dd") + " " + n.Date.ToString("M月d日");
+            if (hay.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            _searchHits.Add(new SearchHit
+            {
+                Kind = "note",
+                Glyph = "\uE70F",
+                Title = $"{n.Date:M月d日} 便签 · {n.WordCount} 字",
+                Detail = SnippetFor(n.Text, q),
+                Date = n.Date
+            });
+            if (--noteLimit <= 0) break;
+        }
+
+        int todoLimit = 4;
+        foreach (var t in _todoStore.Sorted)
+        {
+            bool tagHit = t.Tags is { Count: > 0 } && t.Tags.Any(tag => tag.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0);
+            if (t.Text.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0 && !tagHit) continue;
+            var tags = t.Tags is { Count: > 0 } ? " · #" + string.Join(" #", t.Tags) : string.Empty;
+            var state = t.Done ? "已完成" : t.IsOverdue ? "已逾期" : "未完成";
+            _searchHits.Add(new SearchHit
+            {
+                Kind = "todo",
+                Glyph = "\uE73A",
+                Title = (t.Done ? "✓ " : string.Empty) + t.Text,
+                Detail = $"今日待办 · {state}{tags}"
+            });
+            if (--todoLimit <= 0) break;
+        }
+
+        int habitLimit = 3;
+        foreach (var h in _habits.Active)
+        {
+            if (h.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            _searchHits.Add(new SearchHit
+            {
+                Kind = "habit",
+                Glyph = "\uE735",
+                Title = $"{h.Emoji} {h.Name}",
+                Detail = $"习惯打卡 · 连续 {_habits.CurrentStreak(h, DateTime.Today)} 天"
+            });
+            if (--habitLimit <= 0) break;
+        }
+
+        int pageLimit = 4;
+        foreach (var p in SearchPages)
+        {
+            if (p.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0
+                && p.Aliases.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            _searchHits.Add(new SearchHit
+            {
+                Kind = "page",
+                Glyph = "\uE8A9",
+                Title = p.Name,
+                Detail = "打开页面",
+                PageIndex = p.Index
+            });
+            if (--pageLimit <= 0) break;
+        }
+
+        RenderSearchPopup();
+    }
+
+    private void RenderSearchPopup()
+    {
+        SearchResultsPanel.Children.Clear();
+        var ink = ResBrush("TextPrimaryBrush", Color.FromArgb(0xFF, 0x16, 0x18, 0x1D));
+        var soft = ResBrush("TextSecondaryBrush", Color.FromArgb(0x9E, 0x16, 0x18, 0x1D));
+        var faint = ResBrush("TextTertiaryBrush", Color.FromArgb(0x72, 0x16, 0x18, 0x1D));
+        var accent = AccentRes;
+        var chip = ResBrush("ChipBrush", Color.FromArgb(0x1A, 0x16, 0x18, 0x1D));
+        var clear = new SolidColorBrush(Colors.Transparent);
+
+        if (_searchHits.Count == 0)
+        {
+            SearchPopupHint.Text = $"没有找到与「{_searchQuery}」相关的便签、待办、习惯或功能";
+            SearchResultsPanel.Children.Add(new TextBlock
+            {
+                Text = "换个关键词试试，比如「会议」「统计」「备份」「主题」",
+                Margin = new Thickness(8, 4, 8, 10),
+                FontFamily = new FontFamily("Segoe UI Variable Text"),
+                FontSize = 12,
+                Foreground = faint,
+                TextWrapping = TextWrapping.Wrap
+            });
+            SearchPopup.Visibility = Visibility.Visible;
+            return;
+        }
+
+        SearchPopupHint.Text = $"找到 {_searchHits.Count} 条 · Enter 打开第一条 · Esc 关闭";
+        for (int i = 0; i < _searchHits.Count; i++)
+        {
+            var hit = _searchHits[i];
+            var grid = new Grid { ColumnSpacing = 10 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var icon = new Border
+            {
+                Width = 30,
+                Height = 30,
+                CornerRadius = new CornerRadius(8),
+                Background = chip,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new FontIcon { Glyph = hit.Glyph, FontSize = 12, Foreground = accent }
+            };
+            grid.Children.Add(icon);
+
+            var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
+            texts.Children.Add(new TextBlock
+            {
+                Text = hit.Title,
+                FontFamily = new FontFamily("Segoe UI Variable Text"),
+                FontSize = 13,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = ink,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxLines = 1
+            });
+            texts.Children.Add(new TextBlock
+            {
+                Text = hit.Detail,
+                FontFamily = new FontFamily("Segoe UI Variable Text"),
+                FontSize = 11.5,
+                Foreground = soft,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxLines = 1
+            });
+            Grid.SetColumn(texts, 1);
+            grid.Children.Add(texts);
+
+            var row = new Border
+            {
+                Tag = i,
+                Padding = new Thickness(8, 6, 8, 6),
+                CornerRadius = new CornerRadius(8),
+                Background = clear,
+                Child = grid
+            };
+            row.PointerEntered += (s, _) => { if (s is Border b) b.Background = chip; };
+            row.PointerExited += (s, _) => { if (s is Border b) b.Background = clear; };
+            row.Tapped += OnSearchHitTapped;
+            SearchResultsPanel.Children.Add(row);
+        }
+        SearchPopup.Visibility = Visibility.Visible;
+    }
+
+    private void OnSearchHitTapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: int index } && index >= 0 && index < _searchHits.Count)
+        {
+            ExecuteSearchHit(_searchHits[index]);
+        }
+    }
+
+    private void ExecuteSearchHit(SearchHit hit)
+    {
+        HideSearchPopup();
+        NavSearchBox.Text = string.Empty;
+        _historyFilter = string.Empty;
+        switch (hit.Kind)
+        {
+            case "note":
+                GoToPage(PageHistoryIndex);
+                if (hit.Date.HasValue)
+                {
+                    var digest = _history.FirstOrDefault(n => n.Date == hit.Date.Value);
+                    if (digest != null)
+                    {
+                        HistoryList.SelectedItem = digest;
+                        HistoryList.ScrollIntoView(digest);
+                    }
+                }
+                break;
+            case "todo":
+                GoToPage(PageTodoIndex);
+                break;
+            case "habit":
+                GoToPage(PageHabitsIndex);
+                break;
+            case "page":
+                if (hit.PageIndex >= 0) GoToPage(hit.PageIndex);
+                break;
+        }
     }
 
     // ---------------- AI ----------------
@@ -2670,6 +2967,135 @@ public sealed partial class MainWindow : Window
 
     private void OnInsertWeekTemplate(object sender, RoutedEventArgs e) => InsertTemplate(WeekTemplate, "本周计划");
 
+    private void RebuildTemplateMenu()
+    {
+        if (TemplateFlyout is null) return;
+        TemplateFlyout.Items.Clear();
+        TemplateFlyout.Items.Add(BuiltinTemplateItem("晨间三问", MorningTemplate));
+        TemplateFlyout.Items.Add(BuiltinTemplateItem("晚间复盘", EveningTemplate));
+        TemplateFlyout.Items.Add(BuiltinTemplateItem("本周计划", WeekTemplate));
+        var customs = _templates?.All ?? Array.Empty<NoteTemplate>();
+        if (customs.Count > 0)
+        {
+            TemplateFlyout.Items.Add(new MenuFlyoutSeparator());
+            foreach (var t in customs)
+            {
+                var item = new MenuFlyoutItem { Text = "自定义 · " + t.Name, Tag = t.Id };
+                item.Click += OnInsertCustomTemplate;
+                TemplateFlyout.Items.Add(item);
+            }
+        }
+        TemplateFlyout.Items.Add(new MenuFlyoutSeparator());
+        var save = new MenuFlyoutItem { Text = "把今天的便签存为模板…" };
+        save.Click += OnSaveTemplateClick;
+        TemplateFlyout.Items.Add(save);
+    }
+
+    private MenuFlyoutItem BuiltinTemplateItem(string name, string block)
+    {
+        var item = new MenuFlyoutItem { Text = name, Tag = block };
+        item.Click += OnInsertBuiltinTemplate;
+        return item;
+    }
+
+    private void OnInsertBuiltinTemplate(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: string block } item) return;
+        InsertTemplate(block, item.Text);
+    }
+
+    private void OnInsertCustomTemplate(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: string id } item) return;
+        var template = _templates.All.FirstOrDefault(t => t.Id == id);
+        if (template == null) return;
+        InsertTemplate("\n" + template.Text, template.Name);
+    }
+
+    private async void OnSaveTemplateClick(object sender, RoutedEventArgs e)
+    {
+        if (Root.XamlRoot == null) return;
+        var current = (NoteBox.Text ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+        if (current.Length == 0)
+        {
+            ShowToast("便签还是空的", "先写点内容，再存成模板。");
+            return;
+        }
+        if (_templates.All.Count >= TemplateStore.MaxCount)
+        {
+            ShowToast("模板已满", $"最多保存 {TemplateStore.MaxCount} 个自定义模板，先在工具页删掉不用的。");
+            return;
+        }
+
+        var nameBox = new TextBox
+        {
+            PlaceholderText = "例如：会议纪要 / 周报骨架",
+            MaxLength = 16,
+            Text = $"模板 {_templates.All.Count + 1}"
+        };
+        var panel = new StackPanel { Spacing = 8, MinWidth = 280 };
+        panel.Children.Add(new TextBlock { Text = "模板名称", Style = (Style)Application.Current.Resources["SettingDesc"], Margin = new Thickness(0) });
+        panel.Children.Add(nameBox);
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"会保存今天便签的 {current.Length} 个字；之后可以在便签页「模板」菜单里直接插入。",
+            Style = (Style)Application.Current.Resources["SettingDesc"],
+            Margin = new Thickness(0),
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        var dialog = new ContentDialog
+        {
+            Title = "存为自定义模板",
+            Content = panel,
+            PrimaryButtonText = "保存",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = Root.XamlRoot
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        var name = (nameBox.Text ?? string.Empty).Trim();
+        if (name.Length == 0)
+        {
+            ShowToast("还没写名称", "给模板起个名字再保存。");
+            return;
+        }
+        var added = _templates.Add(name, current);
+        if (added == null)
+        {
+            ShowToast("保存失败", "模板名或内容为空，或者已经存满 12 个。");
+            return;
+        }
+        RebuildTemplateMenu();
+        RefreshToolsPage();
+        ReportTools($"已保存模板「{added.Name}」，在便签页「模板」里可以直接插入。");
+        ShowToast("已保存模板", $"「{added.Name}」已加入便签页的模板菜单。");
+    }
+
+    private async void OnDeleteTemplateClick(object sender, RoutedEventArgs e)
+    {
+        if (TemplateCombo.SelectedItem is not NoteTemplate template)
+        {
+            ShowToast("还没有模板", "先把今天的便签存为模板。");
+            return;
+        }
+        var dialog = new ContentDialog
+        {
+            Title = $"删除模板「{template.Name}」？",
+            Content = new TextBlock { Text = "只删除模板本身，已经插入便签里的内容不受影响。", TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = "删除",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = Root.XamlRoot
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        _templates.Remove(template.Id);
+        RebuildTemplateMenu();
+        RefreshToolsPage();
+        ReportTools($"已删除模板「{template.Name}」。");
+    }
+
     /// <summary>在今天的便签末尾接一段模板；不覆盖已有内容。</summary>
     private void InsertTemplate(string block, string name)
     {
@@ -2870,6 +3296,72 @@ public sealed partial class MainWindow : Window
         UpdateGoalUi();
         UpdateFocusUi();
         if (GoalBox is not null) GoalBox.Value = Math.Max(0, _settings.DailyWordGoal);
+        if (FocusCustomBox is not null)
+        {
+            var cur = Math.Clamp(_settings.FocusMinutes, 5, 180);
+            if (double.IsNaN(FocusCustomBox.Value) || Math.Abs(FocusCustomBox.Value - cur) > 0.5) FocusCustomBox.Value = cur;
+        }
+        RefreshTemplateTools();
+        RefreshAutoBackupHint();
+    }
+
+    private void RefreshTemplateTools()
+    {
+        if (TemplateCombo is null) return;
+        var templates = _templates.All;
+        TemplateCombo.ItemsSource = templates;
+        TemplateCombo.IsEnabled = templates.Count > 0;
+        DeleteTemplateButton.IsEnabled = templates.Count > 0;
+        TemplateCombo.PlaceholderText = templates.Count == 0 ? "还没有自定义模板" : "选择要删除的模板";
+        TemplateHintText.Text = templates.Count == 0
+            ? "存下今天的便签，在便签页「模板」菜单直接插入（最多 12 个）"
+            : $"已有 {templates.Count} / {TemplateStore.MaxCount} 个模板；便签页「模板」菜单里可直接插入";
+    }
+
+    private void RefreshAutoBackupHint()
+    {
+        if (AutoBackupHintText is null) return;
+        if (!_settings.AutoBackup)
+        {
+            AutoBackupHintText.Text = "已关闭 · 仍可在上方手动备份";
+            return;
+        }
+        if (DateTime.TryParse(_settings.LastAutoBackup, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var last))
+        {
+            var day = last.Date == DateTime.Today ? $"今天 {last:MM-dd}" : last.ToString("MM-dd");
+            AutoBackupHintText.Text = $"每天第一次打开时自动备份 · 上次 {day} · 保留最近 7 份";
+        }
+        else
+        {
+            AutoBackupHintText.Text = "每天第一次打开时自动打包一份，保留最近 7 份自动备份";
+        }
+    }
+
+    private void SaveAutoBackup()
+    {
+        if (_suppressSettingsEvents) return;
+        var on = AutoBackupSwitch.IsOn;
+        if (on == _settings.AutoBackup) return;
+        _settingsService.UpdateQuiet(s => s.AutoBackup = on);
+        RefreshAutoBackupHint();
+        ReportTools(on ? "已开启每日自动备份：每天第一次打开会自动打包一份。" : "已关闭每日自动备份，已有备份不受影响。");
+    }
+
+    private void OnApplyCustomFocus(object sender, RoutedEventArgs e)
+    {
+        if (FocusCustomBox is null) return;
+        var raw = FocusCustomBox.Value;
+        if (double.IsNaN(raw)) raw = 25;
+        var minutes = Math.Clamp((int)Math.Round(raw), 5, 180);
+        FocusCustomBox.Value = minutes;
+        _focusRunning = false;
+        _focusTimer.Stop();
+        _focusTotalSeconds = minutes * 60;
+        _focusRemaining = _focusTotalSeconds;
+        _settingsService.Update(s => s.FocusMinutes = minutes);
+        UpdateFocusUi($"已选 {minutes} 分钟，点「开始」。");
+        ShowToast("专注时长已设置", $"下一次专注 {minutes} 分钟，首页与工具页都会按它倒计时。");
     }
 
     // ---------------- 工具：专注计时 ----------------
@@ -3097,6 +3589,8 @@ public sealed partial class MainWindow : Window
             HomeWeatherTemp.Text = "—°";
             HomeWeatherMeta.Text = "待联网";
             HomeWeatherSub.Text = "联网后会自动获取实时天气";
+            TodayExtraText.Text = string.Empty;
+            TodayExtraText.Visibility = Visibility.Collapsed;
         }
         else
         {
@@ -3127,6 +3621,14 @@ public sealed partial class MainWindow : Window
             HomeWeatherTemp.Text = Deg(snapshot.Temperature);
             HomeWeatherMeta.Text = $"{snapshot.Condition} · {snapshot.City}";
             HomeWeatherSub.Text = $"体感 {Deg(snapshot.Apparent)} · {snapshot.WindText}";
+
+            var extras = new List<string>();
+            if (!string.IsNullOrEmpty(snapshot.Sunrise)) extras.Add($"日出 {snapshot.Sunrise}");
+            if (!string.IsNullOrEmpty(snapshot.Sunset)) extras.Add($"日落 {snapshot.Sunset}");
+            if (snapshot.PrecipProb >= 0) extras.Add($"降水概率 {snapshot.PrecipProb}%");
+            if (snapshot.UvMax >= 0) extras.Add($"紫外线 {snapshot.UvMax:0.#}（{snapshot.UvLevel}）");
+            TodayExtraText.Text = string.Join(" · ", extras);
+            TodayExtraText.Visibility = extras.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
 
         TodayZodiacSymbol.Text = info.Horoscope.Symbol;
@@ -3213,6 +3715,7 @@ public sealed partial class MainWindow : Window
         AlwaysOnTopSwitch.IsOn = _settings.AlwaysOnTop;
         StartupSwitch.IsOn = _settings.LaunchAtStartup;
         AutoUpdateSwitch.IsOn = _settings.AutoCheckUpdate;
+        AutoBackupSwitch.IsOn = _settings.AutoBackup;
         DesktopSwitch.IsOn = _settings.ShowDesktopWidget;
         BandSwitch.IsOn = _settings.ShowTaskbarBand;
 
@@ -3959,16 +4462,19 @@ public sealed partial class MainWindow : Window
 
         // 关于页卡片
         UpdateStatusText.Text = u.Message;
-        UpdateActionButton.Content = u.Stage switch
-        {
-            UpdateStage.Checking => "正在检查…",
-            UpdateStage.Downloading => "下载中…",
-            UpdateStage.Ready => "立即更新并重启",
-            UpdateStage.Installing => "正在准备…",
-            UpdateStage.Failed => "重试",
-            _ => "检查更新"
-        };
-        UpdateActionButton.IsEnabled = u.Stage is not (UpdateStage.Checking or UpdateStage.Downloading or UpdateStage.Installing);
+        UpdateScheduleText.Text = u.ScheduleText;
+        UpdateActionButton.Content = u.IsBlockedNow
+            ? "限流中"
+            : u.Stage switch
+            {
+                UpdateStage.Checking => "正在检查…",
+                UpdateStage.Downloading => "下载中…",
+                UpdateStage.Ready => "立即更新并重启",
+                UpdateStage.Installing => "正在准备…",
+                UpdateStage.Failed => "重试",
+                _ => "检查更新"
+            };
+        UpdateActionButton.IsEnabled = !u.IsBusy && !u.IsBlockedNow;
 
         var hasDetail = info != null && u.Stage is UpdateStage.Available or UpdateStage.Downloading or UpdateStage.Ready or UpdateStage.Installing or UpdateStage.Failed;
         UpdateDetailPanel.Visibility = hasDetail ? Visibility.Visible : Visibility.Collapsed;

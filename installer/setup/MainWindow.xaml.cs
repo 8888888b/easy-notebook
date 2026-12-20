@@ -93,7 +93,35 @@ namespace EasyNotebookSetup
             }
 
             LaunchChk.IsChecked = true;
+            // 高级选项：升级时沿用当前是否已开启开机自启；临时文件清理默认勾选
+            AutoStartChk.IsChecked = InstallerEngine.HasStartupEntry();
+            CleanCacheChk.IsChecked = true;
+            AdvancedPanel.Visibility = Visibility.Collapsed;
+            AdvancedToggle.Content = "高级选项 ▾";
             ValidatePath(false);
+        }
+
+        private void OnAdvancedToggleClick(object sender, RoutedEventArgs e)
+        {
+            bool show = AdvancedPanel.Visibility != Visibility.Visible;
+            AdvancedPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            AdvancedToggle.Content = show ? "高级选项 ▴" : "高级选项 ▾";
+        }
+
+        private void OnViewLogClick(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (File.Exists(InstallerEngine.LogPath))
+                {
+                    Process.Start(new ProcessStartInfo("notepad.exe", "\"" + InstallerEngine.LogPath + "\"") { UseShellExecute = true });
+                }
+                else
+                {
+                    MessageBox.Show(this, "还没有生成安装日志。", "方寸便签 安装程序", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+            }
+            catch { /* 打不开日志不影响使用 */ }
         }
 
         private void ShowUninstallConfirm()
@@ -259,6 +287,8 @@ namespace EasyNotebookSetup
                 DesktopShortcut = DesktopChk.IsChecked == true,
                 StartMenuShortcut = StartMenuChk.IsChecked == true,
                 LaunchAfter = LaunchChk.IsChecked == true,
+                AutoStart = AutoStartChk.IsChecked == true,
+                CleanCache = CleanCacheChk.IsChecked == true,
             };
 
             ShowProgress("正在安装  ·  INSTALLING", "正在写入文件", "正在准备安装目录…",
@@ -281,6 +311,9 @@ namespace EasyNotebookSetup
             {
                 case "prepare":
                     ProgressTitle.Text = "正在准备安装";
+                    break;
+                case "verify":
+                    ProgressTitle.Text = "正在校验安装包";
                     break;
                 case "extract":
                     ProgressTitle.Text = "正在写入文件";
@@ -331,12 +364,17 @@ namespace EasyNotebookSetup
             InstallerEngine.Log("install ok dir=" + opts.Dir);
             _targetDir = opts.Dir;
             string detail = "方寸便签 " + InstallerEngine.Version + " 已安装完成，可以从桌面或开始菜单随时启动。";
+            string extra = opts.AutoStart == true ? " 已设置为开机自动启动。" : "";
             if (opts.LaunchAfter)
             {
                 if (LaunchApp(opts.Dir))
                 {
-                    detail = "方寸便签 " + InstallerEngine.Version + " 已安装完成，并已为你启动。";
+                    detail = "方寸便签 " + InstallerEngine.Version + " 已安装完成，并已为你启动。" + extra;
                 }
+            }
+            else
+            {
+                detail += extra;
             }
             ShowDone("安装完成", detail, opts.Dir, true, "感谢选择方寸便签");
         }

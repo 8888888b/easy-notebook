@@ -4,7 +4,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.Win32;
 
@@ -19,6 +21,10 @@ namespace EasyNotebookSetup
         public bool RemoveData = false;
         public bool UpdateMode = false;
         public int WaitPid = 0;
+        /// <summary>开机自动启动：true 开启、false 关闭、null 表示沿用现状（静默升级默认）。</summary>
+        public bool? AutoStart = null;
+        /// <summary>安装时顺手清理旧版本更新缓存与遗留临时文件。</summary>
+        public bool CleanCache = true;
     }
 
     public class ProgressInfo
@@ -396,6 +402,23 @@ namespace EasyNotebookSetup
             return 0;
         }
 
+        private static string ReadPayloadSha256()
+        {
+            try
+            {
+                foreach (var a in Assembly.GetExecutingAssembly().GetCustomAttributes(typeof(AssemblyMetadataAttribute), false))
+                {
+                    var meta = (AssemblyMetadataAttribute)a;
+                    if (meta.Key == "PayloadSha256" && !string.IsNullOrWhiteSpace(meta.Value)) return meta.Value.Trim().ToLowerInvariant();
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>载荷 SHA-256（由 build_setup.py 注入；开发构建可能为空，为空时跳过校验）。</summary>
+        public static string PayloadSha256 { get { return ReadPayloadSha256(); } }
+
         /// <summary>载荷解压后的总字节数（含卸载器）；数值由 build_setup.py 以程序集元数据注入。</summary>
         public static long PayloadSizeBytes
         {
@@ -452,6 +475,10 @@ namespace EasyNotebookSetup
                 startMenu = !args.Any(a => a == "--no-startmenu");
             }
 
+            bool? autoStart = null;
+            if (args.Any(a => a == "--autostart")) autoStart = true;
+            else if (args.Any(a => a == "--no-autostart")) autoStart = false;
+
             var opts = new InstallOptions
             {
                 Dir = dir,
@@ -460,9 +487,11 @@ namespace EasyNotebookSetup
                 LaunchAfter = !args.Any(a => a == "--no-launch"),
                 UpdateMode = update,
                 WaitPid = ArgInt(args, "--wait-pid=", 0),
+                AutoStart = autoStart,
+                CleanCache = !args.Any(a => a == "--no-clean-cache"),
             };
 
-            Log("silent install start dir=" + opts.Dir + " update=" + update + " waitPid=" + opts.WaitPid);
+            Log("silent install start dir=" + opts.Dir + " update=" + update + " waitPid=" + opts.WaitPid + " autoStart=" + (autoStart.HasValue ? autoStart.Value.ToString() : "keep") + " cleanCache=" + opts.CleanCache);
             Install(opts, null);
             Log("silent install ok dir=" + opts.Dir);
 
@@ -574,6 +603,20 @@ namespace EasyNotebookSetup
             catch { }
             WriteRegistry(dir, sizeKb);
 
+            // 高级选项：清理旧版本留下的更新缓存与临时文件（静默更新时跳过，安装包本身可能就在缓存目录里）
+            if (opts.CleanCache && !opts.UpdateMode)
+            {
+                emit("cleanup", "正在清理旧版本缓存…", total, total);
+                CleanOldCaches(dir);
+            }
+
+            // 高级选项：开机自动启动（写 Run 键并同步 settings.json，应用启动时不会把它又关掉）
+            try
+            {
+                ApplyAutoStart(opts.AutoStart, dir, oldDir);
+            }
+            catch (Exception ex) { Log("apply autostart failed: " + ex.Message); }
+
             // 换了安装目录的升级：把旧目录也清掉，别留下两份程序
             if (!string.IsNullOrEmpty(oldDir) && !SamePath(oldDir, dir) && IsOwnedInstallDir(oldDir))
             {
@@ -599,12 +642,32 @@ namespace EasyNotebookSetup
             string payloadTemp = Path.Combine(Path.GetTempPath(), "EasyNotebook-payload-" + Guid.NewGuid().ToString("N") + ".tar.xz");
             try
             {
+                string expectedSha = ReadPayloadSha256();
+                emit("verify", "正在校验安装包完整性…", 0, total);
                 using (var payload = asm.GetManifestResourceStream("payload.tar.xz"))
                 {
                     if (payload == null) { Log("extract: missing payload.tar.xz"); return false; }
+                    using (var sha = SHA256.Create())
                     using (var fs = new FileStream(payloadTemp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
                     {
-                        payload.CopyTo(fs, 1 << 20);
+                        byte[] buffer = new byte[1 << 20];
+                        int read;
+                        while ((read = payload.Read(buffer, 0, buffer.Length)) > 0)
+                        {
+                            sha.TransformBlock(buffer, 0, read, buffer, 0);
+                            fs.Write(buffer, 0, read);
+                        }
+                        sha.TransformFinalBlock(new byte[0], 0, 0);
+                        string actual = BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
+                        if (!string.IsNullOrEmpty(expectedSha))
+                        {
+                            if (actual != expectedSha)
+                            {
+                                Log("extract: payload hash mismatch expected=" + expectedSha + " actual=" + actual);
+                                throw new InvalidOperationException("安装包校验失败：文件可能没有下载完整或已被修改，请重新下载安装包。");
+                            }
+                            Log("payload sha256 ok " + actual);
+                        }
                     }
                 }
 
@@ -669,6 +732,11 @@ namespace EasyNotebookSetup
                 done = payloadTotal;
                 emit("extract", "正在完成安装…", done, total);
                 return true;
+            }
+            catch (InvalidOperationException)
+            {
+                // 校验失败要让用户看到具体原因，不能被下面的通用提示盖掉
+                throw;
             }
             catch (Exception ex)
             {
@@ -918,6 +986,123 @@ namespace EasyNotebookSetup
             i = steps.Count - 1;
             emit(steps[i].Key, steps[i].Value, i, steps.Count);
             return afterExit;
+        }
+
+        /// <summary>当前用户是否已有开机启动项（安装向导用来回填「开机自动启动」的勾选状态）。</summary>
+        public static bool HasStartupEntry()
+        {
+            return !string.IsNullOrEmpty(ReadStartupTarget());
+        }
+
+        private static string ReadStartupTarget()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", false))
+                {
+                    var v = k == null ? null : k.GetValue("EasyNotebook") as string;
+                    return string.IsNullOrWhiteSpace(v) ? null : v.Trim().Trim('"');
+                }
+            }
+            catch { return null; }
+        }
+
+        private static void WriteStartupEntry(string exe)
+        {
+            using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
+            {
+                if (k != null) k.SetValue("EasyNotebook", "\"" + exe + "\"");
+            }
+        }
+
+        private static void RemoveStartupValue()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
+                {
+                    if (k != null) k.DeleteValue("EasyNotebook", false);
+                }
+            }
+            catch (Exception ex) { Log("remove startup value failed: " + ex.Message); }
+        }
+
+        /// <summary>
+        /// 开机自动启动：true 开启、false 关闭、null 沿用（升级时只把指向旧目录的路径改到新目录）。
+        /// 同时更新 settings.json 里的 LaunchAtStartup，避免应用启动时按旧设置把启动项又删掉。
+        /// </summary>
+        private static void ApplyAutoStart(bool? choice, string dir, string oldDir)
+        {
+            string targetExe = Path.Combine(dir, ExeName);
+            string current = ReadStartupTarget();
+            if (choice == true)
+            {
+                WriteStartupEntry(targetExe);
+                PatchSettingsLaunchAtStartup(true);
+                Log("autostart enabled -> " + targetExe);
+            }
+            else if (choice == false)
+            {
+                RemoveStartupValue();
+                PatchSettingsLaunchAtStartup(false);
+                Log("autostart disabled");
+            }
+            else if (!string.IsNullOrEmpty(current) && !SamePath(current, targetExe))
+            {
+                WriteStartupEntry(targetExe);
+                Log("autostart path updated -> " + targetExe);
+            }
+        }
+
+        /// <summary>只改 settings.json 里的 LaunchAtStartup，其余字段原样保留；不是合法 JSON 时不动它。</summary>
+        private static void PatchSettingsLaunchAtStartup(bool on)
+        {
+            try
+            {
+                string file = Path.Combine(DataDir, "settings.json");
+                if (File.Exists(file))
+                {
+                    string text = File.ReadAllText(file);
+                    string pattern = "(\"LaunchAtStartup\"\\s*:\\s*)(true|false)";
+                    if (Regex.IsMatch(text, pattern, RegexOptions.IgnoreCase))
+                    {
+                        text = Regex.Replace(text, pattern,
+                            m => m.Groups[1].Value + (on ? "true" : "false"), RegexOptions.IgnoreCase);
+                    }
+                    else
+                    {
+                        int brace = text.IndexOf('{');
+                        if (brace < 0) return;
+                        string insert = "\r\n  \"LaunchAtStartup\": " + (on ? "true" : "false") + ",";
+                        text = text.Insert(brace + 1, insert);
+                    }
+                    File.WriteAllText(file, text, new UTF8Encoding(false));
+                    Log("settings LaunchAtStartup -> " + on);
+                }
+                else if (on)
+                {
+                    // 全新安装且勾了开机自启：写一份最小设置；FirstRunDone=false 保证首次打开仍会显示主窗口
+                    Directory.CreateDirectory(DataDir);
+                    string text = "{\r\n  \"LaunchAtStartup\": true,\r\n  \"FirstRunDone\": false\r\n}\r\n";
+                    File.WriteAllText(file, text, new UTF8Encoding(false));
+                    Log("settings created with LaunchAtStartup=true");
+                }
+            }
+            catch (Exception ex) { Log("patch settings failed: " + ex.Message); }
+        }
+
+        /// <summary>清理旧版本留下的更新缓存（%LOCALAPPDATA%\EasyNotebook\Updates）与临时载荷文件。</summary>
+        private static void CleanOldCaches(string dir)
+        {
+            try { RemoveUpdateCache(); } catch { }
+            try
+            {
+                string temp = Path.GetTempPath();
+                foreach (var f in Directory.EnumerateFiles(temp, "EasyNotebook-payload-*.tar.xz")) TryDelete(f);
+                TryDelete(Path.Combine(temp, "EasyNotebook-update.cmd"));
+                Log("old caches cleaned");
+            }
+            catch (Exception ex) { Log("clean old caches failed: " + ex.Message); }
         }
 
         private static bool IsSafeDataDir(string dir)

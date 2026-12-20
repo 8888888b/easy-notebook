@@ -3,6 +3,7 @@
 版本号统一取自 EasyNotebook.csproj 的 <Version>，同时通过 -p:SetupVersion 注入安装程序，
 避免应用、安装包文件名、注册表显示版本三处不一致。
 """
+import hashlib
 import lzma
 import os
 import re
@@ -158,10 +159,14 @@ def build_setup(version, unins, payload, files, payload_bytes):
     if os.path.exists(out):
         shutil.rmtree(out)
     os.makedirs(out)
+    with open(payload, "rb") as fh:
+        payload_sha = hashlib.sha256(fh.read()).hexdigest()
+    print("payload sha256:", payload_sha, flush=True)
     run(["dotnet", "build", CSPROJ, "-c", "Release", "-t:Rebuild", "-v", "q", "-nologo",
          "-p:SetupVersion=" + version, "-p:UninsFiles=" + files,
          "-p:PayloadTarXz=" + payload, "-p:UninsExe=" + unins,
          "-p:PayloadBytes=" + str(payload_bytes),
+         "-p:PayloadSha256=" + payload_sha,
          "-p:OutputPath=" + out + "\\"])
     exe = os.path.join(out, "EasyNotebookSetup.exe")
     final = os.path.join(DIST, f"EasyNotebook-Setup-{version}-x64.exe")
